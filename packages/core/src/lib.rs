@@ -141,6 +141,7 @@
 mod builder;
 mod bundle;
 mod checksum;
+mod compression;
 mod error;
 mod header;
 mod index;
@@ -150,23 +151,15 @@ mod writer;
 
 pub(crate) type Result<T> = std::result::Result<T, Error>;
 
-/// Bundle construction APIs.
 pub use builder::*;
-/// Bundle data structures and read access APIs.
 pub use bundle::*;
-/// Bundle-format constants.
+pub use compression::*;
 pub use consts::*;
-/// Error type and stable error codes.
 pub use error::{Error, ErrorCode};
-/// Bundle header types and readers/writers.
 pub use header::*;
-/// Bundle index types and readers/writers.
 pub use index::*;
-/// Synchronous and asynchronous bundle reader traits.
 pub use reader::*;
-/// Bundle-format version type.
 pub use version::*;
-/// Synchronous and asynchronous bundle writer traits.
 pub use writer::*;
 
 /// Re-export of the HTTP types used by protocol APIs.

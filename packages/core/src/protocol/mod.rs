@@ -1,4 +1,5 @@
 mod bundle;
+mod encoding;
 #[cfg(feature = "tracing")]
 mod http_ext;
 #[cfg(feature = "protocol-proxy")]
@@ -16,6 +17,7 @@ pub trait Protocol: Send + Sync {
 }
 
 pub use bundle::*;
+pub use encoding::*;
 pub use uri::*;
 
 #[cfg(feature = "protocol-proxy")]

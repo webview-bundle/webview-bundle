@@ -7,12 +7,12 @@ use crate::writer::Writer;
 use lz4_flex::decompress_size_prepended;
 use std::io::{Cursor, Read, Seek, SeekFrom, Write};
 
-use crate::ChecksumReadOptions;
 #[cfg(feature = "async")]
 use crate::{
   AsyncHeaderReader, AsyncHeaderWriter, AsyncIndexReader, AsyncIndexWriter, AsyncReader,
   AsyncWriter,
 };
+use crate::{ChecksumReadOptions, Compression};
 #[cfg(feature = "async")]
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeek, AsyncSeekExt, AsyncWrite, AsyncWriteExt};
 
@@ -315,8 +315,14 @@ fn parse_entry(
     }
     false => buf,
   };
-  let decompressed = decompress_size_prepended(data)?;
-  Ok(decompressed)
+  match entry.compression() {
+    Compression::No => Ok(data.to_vec()),
+    Compression::Lz4 => {
+      let decompressed = decompress_size_prepended(data)
+        .map_err(|e| crate::Error::CompressionDecode(Box::new(e)))?;
+      Ok(decompressed)
+    }
+  }
 }
 
 fn read_entry_checksum(entry: &IndexEntry) -> (u64, [u8; CHECKSUM_LEN]) {
@@ -606,7 +612,7 @@ mod tests {
     let mut builder = Bundle::builder();
     builder.insert_entry(
       "/index.html",
-      BundleEntry::new(INDEX_HTML.as_bytes(), "text/html", None),
+      BundleEntry::new(INDEX_HTML.as_bytes(), Compression::Lz4, "text/html", None),
     );
     let bundle = builder.build().unwrap();
     let mut data = vec![];
@@ -632,11 +638,21 @@ mod tests {
     headers.insert(header::CONTENT_TYPE, "text/html".parse().unwrap());
     builder.insert_entry(
       "/index.html",
-      BundleEntry::new(INDEX_HTML.as_bytes(), "text/html", Some(headers)),
+      BundleEntry::new(
+        INDEX_HTML.as_bytes(),
+        Compression::Lz4,
+        "text/html",
+        Some(headers),
+      ),
     );
     builder.insert_entry(
       "/index.js",
-      BundleEntry::new(INDEX_JS.as_bytes(), "text/javascript", None),
+      BundleEntry::new(
+        INDEX_JS.as_bytes(),
+        Compression::Lz4,
+        "text/javascript",
+        None,
+      ),
     );
     let bundle = builder.build().unwrap();
     let mut data = vec![];
@@ -661,7 +677,10 @@ mod tests {
     fn serialize(pairs: &[(&str, &str)]) -> Vec<u8> {
       let mut builder = Bundle::builder();
       for (path, body) in pairs {
-        builder.insert_entry(*path, BundleEntry::new(body.as_bytes(), "text/plain", None));
+        builder.insert_entry(
+          *path,
+          BundleEntry::new(body.as_bytes(), Compression::Lz4, "text/plain", None),
+        );
       }
       let bundle = builder.build().unwrap();
       let mut data = vec![];
@@ -712,7 +731,7 @@ mod tests {
     let mut builder = BundleBuilder::new_with_options(options);
     builder.insert_entry(
       "/index.html",
-      BundleEntry::new(INDEX_HTML.as_bytes(), "text/html", None),
+      BundleEntry::new(INDEX_HTML.as_bytes(), Compression::Lz4, "text/html", None),
     );
     builder.build().unwrap()
   }
@@ -825,11 +844,21 @@ mod tests {
     headers.insert(header::CONTENT_TYPE, "text/html".parse().unwrap());
     builder.insert_entry(
       "/index.html",
-      BundleEntry::new(INDEX_HTML.as_bytes(), "text/html", Some(headers)),
+      BundleEntry::new(
+        INDEX_HTML.as_bytes(),
+        Compression::Lz4,
+        "text/html",
+        Some(headers),
+      ),
     );
     builder.insert_entry(
       "/index.js",
-      BundleEntry::new(INDEX_JS.as_bytes(), "text/javascript", None),
+      BundleEntry::new(
+        INDEX_JS.as_bytes(),
+        Compression::Lz4,
+        "text/javascript",
+        None,
+      ),
     );
     let bundle = builder.build().unwrap();
     let mut data = vec![];

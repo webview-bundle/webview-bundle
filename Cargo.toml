@@ -22,7 +22,8 @@ http               = { version = "1" }
 http-range         = "0.1.5"
 httpmock           = "0.8.3"
 infer              = "0.19.0"
-lz4_flex           = "0.12.0"
+lz4_flex           = "0.14.2"
+minicbor           = "2.3.1"
 napi               = "=3.5.2"
 napi-build         = "=2.3.1"
 napi-derive        = "=3.3.3"
@@ -31,6 +32,7 @@ p384               = "0.13.1"
 percent-encoding   = "2.3.2"
 reqwest            = { version = "0.13.4", default-features = false }
 rsa                = "0.9.8"
+rstest             = "0.28.0"
 rustls             = { version = "0.23", default-features = false }
 semver             = "1.0"
 serde              = "1.0"

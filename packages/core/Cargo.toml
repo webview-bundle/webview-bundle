@@ -15,7 +15,6 @@ bench = false
 anyhow           = { workspace = true, optional = true }
 async-trait      = { workspace = true }
 base64ct         = { workspace = true, optional = true }
-bincode          = { workspace = true }
 bytes            = { workspace = true, optional = true }
 dashmap          = { workspace = true, optional = true }
 ed25519-dalek    = { workspace = true, optional = true }
@@ -25,6 +24,7 @@ http             = { workspace = true }
 http-range       = { workspace = true, optional = true }
 httpmock         = { workspace = true, optional = true }
 lz4_flex         = { workspace = true }
+minicbor         = { workspace = true, features = ["std"] }
 p256             = { workspace = true, optional = true }
 p384             = { workspace = true, optional = true }
 percent-encoding = { workspace = true, optional = true }
@@ -45,6 +45,7 @@ twox-hash        = { workspace = true, features = ["serialize"] }
 urlencoding      = { workspace = true, optional = true }
 
 [dev-dependencies]
+rstest     = { workspace = true }
 serde      = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 tiny_http  = { workspace = true }

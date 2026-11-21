@@ -2,36 +2,53 @@ use crate::checksum::{CHECKSUM_LEN, make_checksum};
 use crate::header::HeaderWriterOptions;
 use crate::index::{Index, IndexEntry, IndexWriterOptions};
 use crate::version::Version;
-use crate::{Bundle, BundleDescriptor, ChecksumWriteOptions, Header, IndexWriter, Writer};
+use crate::{
+  Bundle, BundleDescriptor, ChecksumWriteOptions, Compression, Header, IndexWriter, Writer,
+};
 use http::HeaderMap;
 use lz4_flex::compress_prepend_size;
 use std::collections::HashMap;
 
 #[derive(Debug, PartialEq, Clone)]
 pub struct BundleEntry {
-  compressed: Vec<u8>,
+  data: Vec<u8>,
+  compression: Compression,
   content_type: String,
   content_length: u64,
   pub headers: Option<HeaderMap>,
 }
 
 impl BundleEntry {
-  pub fn new(data: &[u8], content_type: impl Into<String>, headers: Option<HeaderMap>) -> Self {
-    let compressed = compress_prepend_size(data);
+  pub fn new(
+    data: &[u8],
+    compression: Compression,
+    content_type: impl Into<String>,
+    headers: Option<HeaderMap>,
+  ) -> Self {
+    let content_length = data.len() as u64;
+    let data = match compression {
+      Compression::Lz4 => compress_prepend_size(data),
+      Compression::No => data.to_vec(),
+    };
     Self {
-      compressed,
+      data,
+      compression,
       content_type: content_type.into(),
-      content_length: data.len() as u64,
+      content_length,
       headers,
     }
   }
 
   pub fn data(&self) -> &[u8] {
-    &self.compressed
+    &self.data
+  }
+
+  pub fn compression(&self) -> Compression {
+    self.compression
   }
 
   pub fn is_empty(&self) -> bool {
-    self.compressed.is_empty()
+    self.data.is_empty()
   }
 
   pub fn content_type(&self) -> &str {
@@ -40,10 +57,6 @@ impl BundleEntry {
 
   pub fn content_length(&self) -> u64 {
     self.content_length
-  }
-
-  pub fn len(&self) -> usize {
-    self.compressed.len()
   }
 }
 
@@ -172,9 +185,14 @@ impl BundleBuilder {
     entries.sort_by(|a, b| a.0.cmp(b.0));
 
     for (path, entry) in entries {
-      let len = entry.len() as u64;
-      let mut index_entry =
-        IndexEntry::new(offset, len, entry.content_type(), entry.content_length);
+      let len = entry.data().len() as u64;
+      let mut index_entry = IndexEntry::new(
+        offset,
+        len,
+        entry.compression(),
+        entry.content_type(),
+        entry.content_length(),
+      );
       if let Some(headers) = entry.headers.as_ref() {
         index_entry.headers.clone_from(headers);
       }

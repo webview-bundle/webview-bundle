@@ -1,21 +1,17 @@
 use crate::checksum::{CHECKSUM_LEN, make_checksum, parse_checksum, write_checksum};
 use crate::header::Header;
+#[cfg(feature = "async")]
+use crate::reader::AsyncReader;
 use crate::reader::Reader;
+#[cfg(feature = "async")]
+use crate::writer::AsyncWriter;
 use crate::writer::Writer;
-use bincode::de::Decoder;
-use bincode::enc::Encoder;
-use bincode::error::{DecodeError, EncodeError};
-use bincode::{Decode, Encode, config, decode_from_slice, encode_to_vec};
+use crate::{ChecksumReadOptions, ChecksumWriteOptions, Compression};
 use http::{HeaderMap, HeaderName, HeaderValue};
+use minicbor::{Decoder, Encode, Encoder};
 use std::collections::{BTreeMap, HashMap};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::ops::{Deref, DerefMut};
-
-#[cfg(feature = "async")]
-use crate::reader::AsyncReader;
-#[cfg(feature = "async")]
-use crate::writer::AsyncWriter;
-use crate::{ChecksumReadOptions, ChecksumWriteOptions};
 #[cfg(feature = "async")]
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeek, AsyncSeekExt, AsyncWrite, AsyncWriteExt};
 
@@ -25,39 +21,28 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeek, AsyncSeekExt, AsyncWrite, As
 /// - File location (offset and length in the data section)
 /// - HTTP metadata (content-type, content-length)
 /// - Optional HTTP headers for protocol serving
-///
-/// # Example
-///
-/// ```
-/// use wvb::IndexEntry;
-///
-/// let entry = IndexEntry::new(0, 1024, "text/html", 512);
-/// assert_eq!(entry.content_type(), "text/html");
-/// assert_eq!(entry.offset(), 0);
-/// assert_eq!(entry.len(), 1024);
-/// ```
 #[derive(Debug, PartialEq, Clone)]
 pub struct IndexEntry {
   offset: u64,
   len: u64,
   content_type: String,
   content_length: u64,
+  compression: Compression,
   pub(crate) headers: HeaderMap,
 }
 
 impl IndexEntry {
-  /// Creates a new index entry.
-  ///
-  /// # Arguments
-  ///
-  /// * `offset` - Byte offset in the data section (after compression)
-  /// * `len` - Length of compressed data in bytes
-  /// * `content_type` - MIME type of the file
-  /// * `content_length` - Original file size before compression
-  pub fn new(offset: u64, len: u64, content_type: impl Into<String>, content_length: u64) -> Self {
+  pub(crate) fn new(
+    offset: u64,
+    len: u64,
+    compression: Compression,
+    content_type: impl Into<String>,
+    content_length: u64,
+  ) -> Self {
     Self {
       offset,
       len,
+      compression,
       content_type: content_type.into(),
       content_length,
       headers: HeaderMap::default(),
@@ -72,6 +57,11 @@ impl IndexEntry {
   /// Returns the original file size before compression.
   pub fn content_length(&self) -> u64 {
     self.content_length
+  }
+
+  /// Returns the content compression kind.
+  pub fn compression(&self) -> Compression {
+    self.compression
   }
 
   /// Returns HTTP headers associated with this file.
@@ -95,48 +85,100 @@ impl IndexEntry {
   }
 }
 
-impl Encode for IndexEntry {
-  fn encode<E: Encoder>(&self, encoder: &mut E) -> Result<(), EncodeError> {
-    let mut headers: Vec<(String, Vec<u8>)> = Vec::with_capacity(self.headers.len());
-    for (name, value) in self.headers.iter() {
-      headers.push((name.as_str().to_string(), value.as_bytes().to_vec()));
+mod key {
+  pub const OFFSET: u32 = 0;
+  pub const LEN: u32 = 1;
+  pub const COMPRESSION: u32 = 2;
+  pub const CONTENT_TYPE: u32 = 3;
+  pub const CONTENT_LENGTH: u32 = 4;
+  pub const HEADERS: u32 = 5;
+}
+
+impl<C> Encode<C> for IndexEntry {
+  fn encode<W: minicbor::encode::Write>(
+    &self,
+    e: &mut Encoder<W>,
+    ctx: &mut C,
+  ) -> Result<(), minicbor::encode::Error<W::Error>> {
+    let map_len = (key::HEADERS + 1) as u64;
+    e.map(map_len)?
+      .u32(key::OFFSET)?
+      .u64(self.offset)?
+      .u32(key::LEN)?
+      .u64(self.len)?
+      .u32(key::COMPRESSION)?;
+    self.compression.encode(e, ctx)?;
+    e.u32(key::CONTENT_TYPE)?
+      .str(&self.content_type)?
+      .u32(key::CONTENT_LENGTH)?
+      .u64(self.content_length)?
+      .u32(key::HEADERS)?;
+    e.array(self.headers.len() as u64)?;
+    for (name, value) in &self.headers {
+      let val = value
+        .to_str()
+        .map_err(|_| minicbor::encode::Error::message("header value must be ascii format"))?;
+      e.array(2)?.str(name.as_str())?.str(val)?;
     }
-    let tuple = (
-      self.offset,
-      self.len,
-      self.content_type.as_bytes(),
-      self.content_length,
-      headers,
-    );
-    tuple.encode(encoder)?;
     Ok(())
   }
 }
 
-type DecodedIndexEntry = (u64, u64, Vec<u8>, u64, Vec<(String, Vec<u8>)>);
+impl<'b, C> minicbor::Decode<'b, C> for IndexEntry {
+  fn decode(d: &mut Decoder<'b>, ctx: &mut C) -> Result<Self, minicbor::decode::Error> {
+    let len = d
+      .map()?
+      .ok_or_else(|| minicbor::decode::Error::message("index entry must be a map"))?;
 
-impl<T> Decode<T> for IndexEntry {
-  fn decode<D: Decoder>(decoder: &mut D) -> Result<Self, DecodeError> {
-    let (offset, len, content_type_raw, content_length, pairs): DecodedIndexEntry =
-      Decode::decode(decoder)?;
-    let content_type = String::from_utf8(content_type_raw)
-      .map_err(|_| DecodeError::OtherString("invalid content type".into()))?;
+    let mut offset = None;
+    let mut data_len = None;
+    let mut comprerssion = None;
+    let mut content_type = None;
+    let mut content_length = None;
     let mut headers = HeaderMap::new();
-    for (name, value_bytes) in pairs {
-      let header_name = HeaderName::try_from(name.as_str())
-        .map_err(|_| DecodeError::OtherString("invalid header name".into()))?;
-      let header_value = HeaderValue::from_bytes(&value_bytes)
-        .map_err(|_| DecodeError::OtherString("invalid header value".into()))?;
-      headers.append(header_name, header_value);
+
+    for _ in 0..len {
+      match d.u32()? {
+        key::OFFSET => offset = Some(d.u64()?),
+        key::LEN => data_len = Some(d.u64()?),
+        key::COMPRESSION => comprerssion = Some(Compression::decode(d, ctx)?),
+        key::CONTENT_TYPE => content_type = Some(d.str()?.to_string()),
+        key::CONTENT_LENGTH => content_length = Some(d.u64()?),
+        key::HEADERS => headers = decode_headers(d)?,
+        _ => d.skip()?,
+      }
     }
+    let missing =
+      |name| minicbor::decode::Error::message(format!("missing index entry: \"{name}\""));
     Ok(IndexEntry {
-      offset,
-      len,
-      content_type,
-      content_length,
+      offset: offset.ok_or_else(|| missing("offset"))?,
+      len: data_len.ok_or_else(|| missing("len"))?,
+      compression: comprerssion.ok_or_else(|| missing("compression"))?,
+      content_type: content_type.ok_or_else(|| missing("content_type"))?,
+      content_length: content_length.ok_or_else(|| missing("content_length"))?,
       headers,
     })
   }
+}
+
+fn decode_headers(d: &mut Decoder<'_>) -> Result<HeaderMap, minicbor::decode::Error> {
+  let len = d
+    .array()?
+    .ok_or_else(|| minicbor::decode::Error::message("Headers mut be a array"))?;
+  let mut headers = HeaderMap::with_capacity(len as usize);
+  for _ in 0..len {
+    if d.array()? != Some(2) {
+      return Err(minicbor::decode::Error::message(
+        "header must be a [name, value] pair",
+      ));
+    }
+    let name = HeaderName::try_from(d.str()?)
+      .map_err(|_| minicbor::decode::Error::message("invalid header name"))?;
+    let value = HeaderValue::from_str(d.str()?)
+      .map_err(|_| minicbor::decode::Error::message("invalid header value"))?;
+    headers.append(name, value);
+  }
+  Ok(headers)
 }
 
 #[derive(Debug, Default, PartialEq, Clone)]
@@ -192,17 +234,32 @@ impl Index {
   }
 }
 
-impl Encode for IndexEntryMap {
-  fn encode<E: Encoder>(&self, encoder: &mut E) -> Result<(), EncodeError> {
-    // Use `BTreeMap` to encode entries in deterministic key-sorted order.
+impl<C> Encode<C> for IndexEntryMap {
+  fn encode<W: minicbor::encode::Write>(
+    &self,
+    e: &mut Encoder<W>,
+    ctx: &mut C,
+  ) -> Result<(), minicbor::encode::Error<W::Error>> {
     let sorted: BTreeMap<&String, &IndexEntry> = self.0.iter().collect();
-    sorted.encode(encoder)
+    e.map(sorted.len() as u64)?;
+    for (path, entry) in sorted {
+      e.str(path)?;
+      entry.encode(e, ctx)?;
+    }
+    Ok(())
   }
 }
 
-impl<T> Decode<T> for IndexEntryMap {
-  fn decode<D: Decoder>(decoder: &mut D) -> Result<Self, DecodeError> {
-    let map = HashMap::<String, IndexEntry>::decode(decoder)?;
+impl<'b, C> minicbor::Decode<'b, C> for IndexEntryMap {
+  fn decode(d: &mut Decoder<'b>, _ctx: &mut C) -> Result<Self, minicbor::decode::Error> {
+    let len = d
+      .map()?
+      .ok_or_else(|| minicbor::decode::Error::message("index entry must be a map"))?;
+    let mut map = HashMap::with_capacity(len as usize);
+    for _ in 0..len {
+      let path = d.str()?.to_string();
+      map.insert(path, IndexEntry::decode(d, _ctx)?);
+    }
     Ok(IndexEntryMap(map))
   }
 }
@@ -221,6 +278,13 @@ impl DerefMut for IndexEntryMap {
 }
 
 impl Index {
+  pub fn parse(buf: &[u8]) -> crate::Result<Self> {
+    let entries: IndexEntryMap = minicbor::decode(buf).map_err(|e| crate::Error::CborDecode {
+      message: format!("fail to decode index: {e}"),
+    })?;
+    Ok(Index { entries })
+  }
+
   pub fn entries(&self) -> &HashMap<String, IndexEntry> {
     &self.entries
   }
@@ -248,15 +312,12 @@ impl Index {
   pub fn contains_path(&self, path: &str) -> bool {
     self.entries.contains_key(path)
   }
-}
 
-fn write_index(index: &Index) -> crate::Result<Vec<u8>> {
-  let config = config::standard().with_big_endian();
-  let bytes = encode_to_vec(&index.entries, config).map_err(|e| crate::Error::Encode {
-    error: e,
-    message: "fail to encode index".to_string(),
-  })?;
-  Ok(bytes)
+  pub fn to_vec(&self) -> crate::Result<Vec<u8>> {
+    minicbor::to_vec(&self.entries).map_err(|e| crate::Error::CborEncode {
+      message: format!("fail to encode index: {e}"),
+    })
+  }
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
@@ -294,7 +355,7 @@ impl<W: Write> IndexWriter<W> {
   }
 
   pub fn write_index(&mut self, index: &Index) -> crate::Result<Vec<u8>> {
-    let bytes = write_index(index)?;
+    let bytes = index.to_vec()?;
     self.w.write_all(&bytes)?;
     Ok(bytes)
   }
@@ -341,7 +402,7 @@ impl<W: AsyncWrite + Unpin> AsyncIndexWriter<W> {
   }
 
   pub async fn write_index(&mut self, index: &Index) -> crate::Result<Vec<u8>> {
-    let bytes = write_index(index)?;
+    let bytes = index.to_vec()?;
     self.w.write_all(&bytes).await?;
     Ok(bytes)
   }
@@ -366,16 +427,6 @@ impl<W: AsyncWrite + Unpin> AsyncWriter<Index> for AsyncIndexWriter<W> {
 
 fn read_index(header: &Header) -> (u64, Vec<u8>) {
   (Header::END_OFFSET, vec![0u8; header.index_size() as usize])
-}
-
-fn parse_index(buf: &[u8]) -> crate::Result<Index> {
-  let config = config::standard().with_big_endian();
-  let (entries, _): (IndexEntryMap, _) =
-    decode_from_slice(buf, config).map_err(|e| crate::Error::Decode {
-      error: e,
-      message: "fail to decode index".to_string(),
-    })?;
-  Ok(Index { entries })
 }
 
 fn read_checksum(header: &Header) -> (u64, [u8; CHECKSUM_LEN]) {
@@ -421,7 +472,7 @@ impl<R: Read + Seek> IndexReader<R> {
     let (offset, mut buf) = read_index(&self.header);
     self.r.seek(SeekFrom::Start(offset))?;
     self.r.read_exact(&mut buf)?;
-    parse_index(&buf)
+    Index::parse(&buf)
   }
 
   pub fn read_checksum(&mut self) -> crate::Result<u32> {
@@ -477,7 +528,7 @@ impl<R: AsyncRead + AsyncSeek + Unpin> AsyncIndexReader<R> {
     let (offset, mut buf) = read_index(&self.header);
     self.r.seek(SeekFrom::Start(offset)).await?;
     self.r.read_exact(&mut buf).await?;
-    parse_index(&buf)
+    Index::parse(&buf)
   }
 
   pub async fn read_checksum(&mut self) -> crate::Result<u32> {
@@ -520,7 +571,7 @@ mod tests {
   #[test]
   fn index() {
     let mut index = Index::default();
-    let entry = IndexEntry::new(0, 0, "application/javascript", 42);
+    let entry = IndexEntry::new(0, 0, Compression::Lz4, "application/javascript", 42);
     index.insert_entry("/index.jsx", entry);
 
     assert!(index.contains_path("/index.jsx"));
@@ -548,7 +599,7 @@ mod tests {
     use std::io::Cursor;
 
     let mut index = Index::default();
-    let entry = IndexEntry::new(0, 0, "application/javascript", 55);
+    let entry = IndexEntry::new(0, 0, Compression::Lz4, "application/javascript", 55);
     index.insert_entry("/index.jsx", entry);
 
     let mut buf = vec![];
