@@ -31,7 +31,7 @@ async fn updates_every_bundle_of_one_update() {
       .handle(get(&format!("https://{name}.wvb/index.html")))
       .await
       .unwrap();
-    assert_eq!(resp.body().as_ref(), body);
+    assert_eq!(resp.body().as_bytes().unwrap(), body);
   }
 }
 
@@ -45,7 +45,7 @@ async fn every_read_after_an_update_sees_the_new_version() {
     .handle(get("https://app.wvb/index.html"))
     .await
     .unwrap();
-  assert_eq!(resp.body().as_ref(), b"<h1>Version 1</h1>");
+  assert_eq!(resp.body().as_bytes().unwrap(), b"<h1>Version 1</h1>");
 
   update_all(&updater(&source, &server.base_url())).await;
 
@@ -58,7 +58,7 @@ async fn every_read_after_an_update_sees_the_new_version() {
   }
   for handle in handles {
     let resp = handle.await.unwrap().unwrap();
-    assert_eq!(resp.body().as_ref(), b"<h1>Version 2</h1>");
+    assert_eq!(resp.body().as_bytes().unwrap(), b"<h1>Version 2</h1>");
   }
 }
 
@@ -82,7 +82,7 @@ async fn sequential_updates() {
       .await
       .unwrap();
     assert_eq!(resp.status(), 200);
-    assert_eq!(resp.body().as_ref(), body.as_bytes());
+    assert_eq!(resp.body().as_bytes().unwrap(), body.as_bytes());
   }
 }
 
@@ -110,7 +110,7 @@ async fn download_stages_without_activating() {
     .await
     .unwrap();
   assert_eq!(
-    resp.body().as_ref(),
+    resp.body().as_bytes().unwrap(),
     b"<h1>builtin</h1>",
     "a download alone must not change the active version"
   );
@@ -131,7 +131,7 @@ async fn install_activates_the_staged_version() {
     .handle(get("https://app.wvb/index.html"))
     .await
     .unwrap();
-  assert_eq!(resp.body().as_ref(), b"<h1>v2</h1>");
+  assert_eq!(resp.body().as_bytes().unwrap(), b"<h1>v2</h1>");
 }
 
 // A 404 from the server must be reported, not swallowed.
@@ -170,7 +170,7 @@ async fn failed_download_preserves_source() {
     .await
     .unwrap();
   assert_eq!(resp.status(), 200);
-  assert_eq!(resp.body().as_ref(), b"<h1>stable</h1>");
+  assert_eq!(resp.body().as_bytes().unwrap(), b"<h1>stable</h1>");
 }
 
 // Installing a version that was never downloaded (no manifest entry) must be rejected.
@@ -206,7 +206,7 @@ async fn install_prunes_old_versions_and_keeps_the_previous_one() {
       .handle(get("https://app.wvb/index.html"))
       .await
       .unwrap();
-    assert_eq!(resp.body().as_ref(), body.as_bytes());
+    assert_eq!(resp.body().as_bytes().unwrap(), body.as_bytes());
   }
 
   // After installing 1.3.0: keep {1.3.0 (current), 1.2.0 (previous)}, prune 1.1.0.
@@ -228,7 +228,7 @@ async fn install_prunes_old_versions_and_keeps_the_previous_one() {
     .handle(get("https://app.wvb/index.html"))
     .await
     .unwrap();
-  assert_eq!(resp.body().as_ref(), b"<h1>1.2.0</h1>");
+  assert_eq!(resp.body().as_bytes().unwrap(), b"<h1>1.2.0</h1>");
 }
 
 // A staged bundle that is corrupt on disk must fail install, leaving the active version intact.
@@ -260,7 +260,7 @@ async fn install_rejects_a_corrupt_staged_bundle() {
     .await
     .unwrap();
   assert_eq!(
-    resp.body().as_ref(),
+    resp.body().as_bytes().unwrap(),
     b"<h1>builtin</h1>",
     "a rejected install must not activate anything"
   );

@@ -6,13 +6,16 @@ use crate::{
   Bundle, BundleDescriptor, ChecksumWriteOptions, Compression, Header, IndexWriter, Writer,
 };
 use http::HeaderMap;
-use lz4_flex::compress_prepend_size;
 use std::collections::HashMap;
+
+pub const DEFAULT_CHUNK_SIZE: u32 = 64 * 1024;
 
 #[derive(Debug, PartialEq, Clone)]
 pub struct BundleEntry {
   data: Vec<u8>,
   compression: Compression,
+  chunk_size: u32,
+  chunks: Vec<u32>,
   content_type: String,
   content_length: u64,
   pub headers: Option<HeaderMap>,
@@ -24,15 +27,34 @@ impl BundleEntry {
     compression: Compression,
     content_type: impl Into<String>,
     headers: Option<HeaderMap>,
+    chunk_size: Option<u32>,
   ) -> Self {
     let content_length = data.len() as u64;
-    let data = match compression {
-      Compression::Lz4 => compress_prepend_size(data),
-      Compression::No => data.to_vec(),
+    let chunk_size = chunk_size.unwrap_or(DEFAULT_CHUNK_SIZE).max(1);
+    let (data, chunks) = match compression {
+      Compression::Lz4 => {
+        let mut compressed = Vec::new();
+        let mut chunks = Vec::with_capacity(data.len().div_ceil(chunk_size as usize));
+        for chunk in data.chunks(chunk_size as usize) {
+          let block = lz4_flex::block::compress(chunk);
+          chunks.push(block.len() as u32);
+          compressed.extend_from_slice(&block);
+        }
+        (compressed, chunks)
+      }
+      Compression::No => (
+        data.to_vec(),
+        data
+          .chunks(chunk_size as usize)
+          .map(|chunk| chunk.len() as u32)
+          .collect(),
+      ),
     };
     Self {
       data,
       compression,
+      chunk_size,
+      chunks,
       content_type: content_type.into(),
       content_length,
       headers,
@@ -45,6 +67,27 @@ impl BundleEntry {
 
   pub fn compression(&self) -> Compression {
     self.compression
+  }
+
+  pub fn chunk_size(&self) -> u32 {
+    self.chunk_size
+  }
+
+  pub fn chunks(&self) -> &[u32] {
+    &self.chunks
+  }
+
+  pub(crate) fn stored_chunks(&self) -> Vec<&[u8]> {
+    let mut offset = 0;
+    self
+      .chunks
+      .iter()
+      .map(|len| {
+        let chunk = &self.data[offset..offset + *len as usize];
+        offset += *len as usize;
+        chunk
+      })
+      .collect()
   }
 
   pub fn is_empty(&self) -> bool {
@@ -193,12 +236,14 @@ impl BundleBuilder {
         entry.content_type(),
         entry.content_length(),
       );
+      index_entry.chunk_size = entry.chunk_size();
+      index_entry.chunks = entry.chunks().to_vec();
       if let Some(headers) = entry.headers.as_ref() {
         index_entry.headers.clone_from(headers);
       }
       index.insert_entry(path, index_entry);
       offset += len;
-      offset += CHECKSUM_LEN as u64;
+      offset += (entry.stored_chunks().len() * CHECKSUM_LEN) as u64;
     }
     index
   }
@@ -210,9 +255,11 @@ impl BundleBuilder {
     entries.sort_by(|a, b| a.0.cmp(b.0));
 
     for (_path, entry) in entries {
-      let checksum = make_checksum(self.options.data_checksum.seed, entry.data());
-      data.extend_from_slice(entry.data());
-      data.extend_from_slice(&checksum.to_be_bytes());
+      for chunk in entry.stored_chunks() {
+        let checksum = make_checksum(self.options.data_checksum.seed, chunk);
+        data.extend_from_slice(chunk);
+        data.extend_from_slice(&checksum.to_be_bytes());
+      }
     }
     data
   }

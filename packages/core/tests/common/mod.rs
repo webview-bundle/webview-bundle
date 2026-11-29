@@ -35,7 +35,7 @@ pub fn bundle_of(name: &str, version: &str, entries: &[(&str, &[u8])]) -> Testin
   for (path, data) in entries {
     bundle.add_entry(
       *path,
-      BundleEntry::new(data, Compression::Lz4, "text/html", None),
+      BundleEntry::new(data, Compression::Lz4, "text/html", None, None),
     );
   }
   bundle

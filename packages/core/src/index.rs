@@ -19,6 +19,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeek, AsyncSeekExt, AsyncWrite, As
 ///
 /// An index entry contains:
 /// - File location (offset and length in the data section)
+/// - How the data is stored ([`Compression`])
 /// - HTTP metadata (content-type, content-length)
 /// - Optional HTTP headers for protocol serving
 #[derive(Debug, PartialEq, Clone)]
@@ -28,6 +29,8 @@ pub struct IndexEntry {
   content_type: String,
   content_length: u64,
   compression: Compression,
+  pub(crate) chunk_size: u32,
+  pub(crate) chunks: Vec<u32>,
   pub(crate) headers: HeaderMap,
 }
 
@@ -45,6 +48,8 @@ impl IndexEntry {
       compression,
       content_type: content_type.into(),
       content_length,
+      chunk_size: 0,
+      chunks: Vec::new(),
       headers: HeaderMap::default(),
     }
   }
@@ -54,14 +59,23 @@ impl IndexEntry {
     &self.content_type
   }
 
-  /// Returns the original file size before compression.
+  /// Returns the original file size, before any compression.
   pub fn content_length(&self) -> u64 {
     self.content_length
   }
 
-  /// Returns the content compression kind.
+  /// Returns how the data is stored in the data section.
   pub fn compression(&self) -> Compression {
     self.compression
+  }
+
+  /// Returns the original size of the chunks the data is split into.
+  pub fn chunk_size(&self) -> u32 {
+    self.chunk_size
+  }
+
+  pub fn chunks(&self) -> &[u32] {
+    &self.chunks
   }
 
   /// Returns HTTP headers associated with this file.
@@ -74,12 +88,12 @@ impl IndexEntry {
     self.offset
   }
 
-  /// Returns `true` if the compressed data length is zero.
+  /// Returns `true` if the stored data length is zero.
   pub fn is_empty(&self) -> bool {
     self.len == 0
   }
 
-  /// Returns the length of the compressed data in bytes.
+  /// Returns the length of the stored data in bytes, without the chunk checksums.
   pub fn len(&self) -> u64 {
     self.len
   }
@@ -92,6 +106,8 @@ mod key {
   pub const CONTENT_TYPE: u32 = 3;
   pub const CONTENT_LENGTH: u32 = 4;
   pub const HEADERS: u32 = 5;
+  pub const CHUNK_SIZE: u32 = 6;
+  pub const CHUNKS: u32 = 7;
 }
 
 impl<C> Encode<C> for IndexEntry {
@@ -100,8 +116,7 @@ impl<C> Encode<C> for IndexEntry {
     e: &mut Encoder<W>,
     ctx: &mut C,
   ) -> Result<(), minicbor::encode::Error<W::Error>> {
-    let map_len = (key::HEADERS + 1) as u64;
-    e.map(map_len)?
+    e.map(8)?
       .u32(key::OFFSET)?
       .u64(self.offset)?
       .u32(key::LEN)?
@@ -120,6 +135,13 @@ impl<C> Encode<C> for IndexEntry {
         .map_err(|_| minicbor::encode::Error::message("header value must be ascii format"))?;
       e.array(2)?.str(name.as_str())?.str(val)?;
     }
+    e.u32(key::CHUNK_SIZE)?
+      .u32(self.chunk_size)?
+      .u32(key::CHUNKS)?
+      .array(self.chunks.len() as u64)?;
+    for chunk in &self.chunks {
+      e.u32(*chunk)?;
+    }
     Ok(())
   }
 }
@@ -136,6 +158,8 @@ impl<'b, C> minicbor::Decode<'b, C> for IndexEntry {
     let mut content_type = None;
     let mut content_length = None;
     let mut headers = HeaderMap::new();
+    let mut chunk_size = None;
+    let mut chunks = None;
 
     for _ in 0..len {
       match d.u32()? {
@@ -145,15 +169,22 @@ impl<'b, C> minicbor::Decode<'b, C> for IndexEntry {
         key::CONTENT_TYPE => content_type = Some(d.str()?.to_string()),
         key::CONTENT_LENGTH => content_length = Some(d.u64()?),
         key::HEADERS => headers = decode_headers(d)?,
+        key::CHUNK_SIZE => chunk_size = Some(d.u32()?),
+        key::CHUNKS => chunks = Some(decode_chunks(d)?),
         _ => d.skip()?,
       }
     }
     let missing =
       |name| minicbor::decode::Error::message(format!("missing index entry: \"{name}\""));
+    let compression = comprerssion.ok_or_else(|| missing("compression"))?;
+    let chunk_size = chunk_size.ok_or_else(|| missing("chunk_size"))?;
+    let chunks = chunks.ok_or_else(|| missing("chunks"))?;
     Ok(IndexEntry {
       offset: offset.ok_or_else(|| missing("offset"))?,
       len: data_len.ok_or_else(|| missing("len"))?,
-      compression: comprerssion.ok_or_else(|| missing("compression"))?,
+      compression,
+      chunk_size,
+      chunks,
       content_type: content_type.ok_or_else(|| missing("content_type"))?,
       content_length: content_length.ok_or_else(|| missing("content_length"))?,
       headers,
@@ -161,10 +192,22 @@ impl<'b, C> minicbor::Decode<'b, C> for IndexEntry {
   }
 }
 
+fn decode_chunks(d: &mut Decoder<'_>) -> Result<Vec<u32>, minicbor::decode::Error> {
+  let len = d
+    .array()?
+    .ok_or_else(|| minicbor::decode::Error::message("chunks must be a definite-length array"))?;
+  // The length comes from the bundle, so it only sizes the allocation up to a sane bound.
+  let mut chunks = Vec::with_capacity(len.min(1 << 16) as usize);
+  for _ in 0..len {
+    chunks.push(d.u32()?);
+  }
+  Ok(chunks)
+}
+
 fn decode_headers(d: &mut Decoder<'_>) -> Result<HeaderMap, minicbor::decode::Error> {
   let len = d
     .array()?
-    .ok_or_else(|| minicbor::decode::Error::message("Headers mut be a array"))?;
+    .ok_or_else(|| minicbor::decode::Error::message("headers mut be a array"))?;
   let mut headers = HeaderMap::with_capacity(len as usize);
   for _ in 0..len {
     if d.array()? != Some(2) {
@@ -186,25 +229,19 @@ pub(crate) struct IndexEntryMap(pub(crate) HashMap<String, IndexEntry>);
 
 /// Bundle index mapping file paths to their metadata.
 ///
-/// The index is a HashMap stored as binary-encoded data in the bundle file,
-/// immediately after the header. It maps file paths (keys) to `IndexEntry`
-/// metadata (values).
-///
-/// The index section includes an xxHash-32 checksum for verification.
-///
 /// # Example
 ///
 /// ```
-/// use wvb::{Bundle, BundleEntry};
+/// use wvb::{Bundle, BundleEntry, Compression};
 ///
 /// let mut builder = Bundle::builder();
 /// builder.insert_entry(
 ///     "/index.html",
-///     BundleEntry::new(b"<html></html>", "text/html", None),
+///     BundleEntry::new(b"<html></html>", Compression::Lz4, "text/html", None, None),
 /// );
 /// builder.insert_entry(
 ///     "/app.js",
-///     BundleEntry::new(b"console.log('hello');", "text/javascript", None),
+///     BundleEntry::new(b"console.log('hello');", Compression::Lz4, "text/javascript", None, None),
 /// );
 /// let bundle = builder.build().unwrap();
 ///
@@ -608,9 +645,9 @@ mod tests {
     assert_eq!(
       buf,
       vec![
-        1, 10, 47, 105, 110, 100, 101, 120, 46, 106, 115, 120, 0, 0, 22, 97, 112, 112, 108, 105,
-        99, 97, 116, 105, 111, 110, 47, 106, 97, 118, 97, 115, 99, 114, 105, 112, 116, 55, 0, 198,
-        6, 219, 80
+        161, 106, 47, 105, 110, 100, 101, 120, 46, 106, 115, 120, 168, 0, 0, 1, 0, 2, 1, 3, 118,
+        97, 112, 112, 108, 105, 99, 97, 116, 105, 111, 110, 47, 106, 97, 118, 97, 115, 99, 114,
+        105, 112, 116, 4, 24, 55, 5, 128, 6, 0, 7, 128, 95, 251, 225, 126
       ]
     );
     let header = Header::new(Version::V1, (buf.len() - CHECKSUM_LEN) as u32);

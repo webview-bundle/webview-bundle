@@ -163,12 +163,37 @@ impl LoadedDescriptor {
       .await
   }
 
-  /// Reads the stored checksum of the data for `path`.
+  /// Reads byte ranges of the data for `path`, lazily from the bundle file this descriptor was
+  /// loaded from, applying the source's [`DataReadOptions`]. See
+  /// [`BundleDescriptor::async_get_data_ranges`].
   ///
   /// Returns `None` if the path doesn't exist in the bundle.
-  pub async fn get_data_checksum(&self, path: &str) -> crate::Result<Option<u32>> {
+  pub async fn get_data_ranges(
+    &self,
+    path: &str,
+    ranges: &[std::ops::RangeInclusive<u64>],
+  ) -> crate::Result<Option<Vec<Vec<u8>>>> {
     let reader = self.reader().await?;
-    self.descriptor.async_get_data_checksum(reader, path).await
+    self
+      .descriptor
+      .async_get_data_ranges_with_options(reader, path, ranges, self.data_read_options)
+      .await
+  }
+
+  /// Streams the data for `path`, or the `range` of it, from the bundle file this descriptor
+  /// was loaded from, applying the source's [`DataReadOptions`]. See
+  /// [`BundleDescriptor::async_stream_data_with_options`].
+  ///
+  /// Returns `None` if the path doesn't exist in the bundle.
+  pub async fn stream_data(
+    &self,
+    path: &str,
+    range: Option<std::ops::RangeInclusive<u64>>,
+  ) -> crate::Result<Option<crate::EntryStream<File>>> {
+    let reader = self.reader().await?;
+    self
+      .descriptor
+      .async_stream_data_with_options(reader, path, range, self.data_read_options)
   }
 }
 
@@ -1488,20 +1513,6 @@ mod tests {
         .is_empty()
     );
     assert!(loaded.get_data("/not-exists.html").await.unwrap().is_none());
-    assert!(
-      loaded
-        .get_data_checksum("/index.html")
-        .await
-        .unwrap()
-        .is_some()
-    );
-    assert!(
-      loaded
-        .get_data_checksum("/not-exists.html")
-        .await
-        .unwrap()
-        .is_none()
-    );
   }
 
   #[tokio::test]

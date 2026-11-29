@@ -20,27 +20,28 @@
 //!
 //! | Header (17 bytes) | Index (variable) | Data (variable) |
 //! |-------------------|------------------|-----------------|
-//! | Magic number, version, index size, checksum | File paths and metadata | Compressed file contents |
+//! | Magic number, version, index size, checksum | File paths and metadata | File contents |
 //!
 //! - **Header**: Magic number (🌐🎁), format version, index size, and checksum
-//! - **Index**: HashMap of file paths to offset/length/headers, with checksum
-//! - **Data**: LZ4-compressed file contents with xxHash-32 checksums
+//! - **Index**: CBOR map of file paths to offset/length/compression/headers, with checksum
+//! - **Data**: File contents in chunks, each LZ4-compressed or stored as-is with its own
+//!   xxHash-32 checksum
 //!
 //! ## Quick Start
 //!
 //! ```no_run
-//! use wvb::{Bundle, BundleBuilder, BundleEntry};
+//! use wvb::{Bundle, BundleBuilder, BundleEntry, Compression};
 //!
 //! # async {
 //! // Create a new bundle
 //! let mut builder = BundleBuilder::new();
 //! builder.insert_entry(
 //!     "/index.html",
-//!     BundleEntry::new(b"<html>...</html>", "text/html", None),
+//!     BundleEntry::new(b"<html>...</html>", Compression::Lz4, "text/html", None, None),
 //! );
 //! builder.insert_entry(
 //!     "/app.js",
-//!     BundleEntry::new(b"console.log('hello');", "text/javascript", None),
+//!     BundleEntry::new(b"console.log('hello');", Compression::Lz4, "text/javascript", None, None),
 //! );
 //! let bundle = builder.build().unwrap();
 //!

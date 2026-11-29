@@ -45,7 +45,6 @@ twox-hash        = { workspace = true, features = ["serialize"] }
 urlencoding      = { workspace = true, optional = true }
 
 [dev-dependencies]
-rstest     = { workspace = true }
 serde      = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 tiny_http  = { workspace = true }
@@ -64,24 +63,7 @@ async = [
   "tokio/time",
   "dep:tokio-util",
 ]
-full = [
-  "serde",
-  "async",
-  "source",
-  "protocol",
-  "protocol-proxy",
-  "updater",
-  "remote",
-  "integrity",
-  "signature",
-  "signature-rsa-pkcs1-v1_5-sha256",
-  "signature-rsa-pss-sha256",
-  "signature-ecdsa-secp256r1",
-  "signature-ecdsa-secp384r1",
-  "signature-ed25519",
-  "tracing",
-  "testing",
-]
+full = ["runtime", "testing"]
 integrity = ["_serde", "sha2", "base64ct", "base64ct/alloc"]
 protocol = ["source", "dep:bytes", "dep:percent-encoding", "dep:http-range", "dep:getrandom"]
 protocol-proxy = ["protocol", "_reqwest", "dep:rustls", "reqwest/rustls-no-provider", "rustls/ring", "reqwest/charset"]
@@ -97,6 +79,23 @@ remote = [
   "tokio/macros",
   "dep:urlencoding",
   "dep:futures-util",
+]
+runtime = [
+  "serde",
+  "async",
+  "source",
+  "protocol",
+  "protocol-proxy",
+  "updater",
+  "remote",
+  "integrity",
+  "signature",
+  "signature-rsa-pkcs1-v1_5-sha256",
+  "signature-rsa-pss-sha256",
+  "signature-ecdsa-secp256r1",
+  "signature-ecdsa-secp384r1",
+  "signature-ed25519",
+  "tracing",
 ]
 serde = ["_serde"]
 signature = ["integrity"]

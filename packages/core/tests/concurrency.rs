@@ -93,7 +93,7 @@ async fn rewrite_active_bundle_no_torn_reads() {
     let resp = reader.await.unwrap().unwrap();
     assert_eq!(resp.status(), 200);
     assert_eq!(
-      resp.body().as_ref(),
+      resp.body().as_bytes().unwrap(),
       BODY,
       "a concurrent re-write tore an in-flight read"
     );
@@ -132,7 +132,7 @@ async fn repeated_swaps_stay_valid() {
       match protocol.handle(get("https://app.wvb/index.html")).await {
         Ok(resp) => {
           assert_eq!(resp.status(), 200);
-          let body = resp.body().as_ref().to_vec();
+          let body = resp.body().as_bytes().unwrap().to_vec();
           assert!(
             allowed.contains(&body),
             "served an unexpected/torn body: {:?}",
@@ -231,7 +231,7 @@ async fn serve_during_update() {
     .handle(get("https://app.wvb/index.html"))
     .await
     .unwrap();
-  assert_eq!(resp.body().as_ref(), V1);
+  assert_eq!(resp.body().as_bytes().unwrap(), V1);
 
   let mut handles = vec![];
   for _ in 0..50 {
@@ -248,7 +248,7 @@ async fn serve_during_update() {
   for handle in handles {
     let resp = handle.await.unwrap().unwrap();
     assert_eq!(resp.status(), 200);
-    let body = resp.body().as_ref();
+    let body = resp.body().as_bytes().unwrap();
     assert!(
       body == V1 || body == V2,
       "unexpected response: {:?}",
@@ -260,7 +260,7 @@ async fn serve_during_update() {
     .handle(get("https://app.wvb/index.html"))
     .await
     .unwrap();
-  assert_eq!(resp.body().as_ref(), V2);
+  assert_eq!(resp.body().as_bytes().unwrap(), V2);
 }
 
 // Readers race the activation itself: V1/V2 differ in length so a descriptor/file mismatch
@@ -292,7 +292,7 @@ async fn response_valid_during_swap() {
   for reader in readers {
     let resp = reader.await.unwrap().unwrap();
     assert_eq!(resp.status(), 200);
-    let body = resp.body().as_ref();
+    let body = resp.body().as_bytes().unwrap();
     assert!(
       body == V1 || body == V2,
       "response body is neither v1 nor v2 — likely a descriptor/file version mismatch:\n  got: {:?}",
@@ -333,7 +333,7 @@ async fn install_during_reads_no_missing() {
   for reader in readers {
     let resp = reader.await.unwrap().unwrap();
     assert_eq!(resp.status(), 200);
-    let body = resp.body().as_ref();
+    let body = resp.body().as_bytes().unwrap();
     assert!(
       body == V0 || body == V2,
       "served neither the old nor the new bundle: {:?}",
@@ -378,5 +378,5 @@ async fn concurrent_installs_stay_consistent() {
     .await
     .unwrap();
   assert_eq!(resp.status(), 200);
-  assert_eq!(resp.body().as_ref(), b"<h1>1.1.0</h1>");
+  assert_eq!(resp.body().as_bytes().unwrap(), b"<h1>1.1.0</h1>");
 }

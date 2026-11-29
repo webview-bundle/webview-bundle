@@ -11,14 +11,14 @@ async fn serve_and_update() {
   let protocol = BundleProtocol::new(source.clone());
 
   let resp = protocol.handle(get("https://app.wvb")).await.unwrap();
-  assert_eq!(resp.body().as_ref(), b"<h1>1.0.0</h1>");
+  assert_eq!(resp.body().as_bytes().unwrap(), b"<h1>1.0.0</h1>");
 
   let updater = updater(&source, &server.base_url());
   let updated = update_all(&updater).await;
   assert_eq!(updated, vec![("app".to_owned(), "1.1.0".to_owned())]);
 
   let resp = protocol.handle(get("https://app.wvb")).await.unwrap();
-  assert_eq!(resp.body().as_ref(), b"<h1>1.1.0</h1>");
+  assert_eq!(resp.body().as_bytes().unwrap(), b"<h1>1.1.0</h1>");
 }
 
 #[tokio::test]
@@ -54,7 +54,11 @@ async fn concurrent_requests_same_bundle() {
   for handle in handles {
     let resp = handle.await.unwrap().unwrap();
     assert_eq!(resp.status(), 200);
-    assert!(str::from_utf8(resp.body()).unwrap().starts_with("<h1>"));
+    assert!(
+      str::from_utf8(resp.body().as_bytes().unwrap())
+        .unwrap()
+        .starts_with("<h1>")
+    );
   }
 }
 
@@ -85,7 +89,11 @@ async fn concurrent_requests_multiple_bundles() {
   for handle in handles {
     let resp = handle.await.unwrap().unwrap();
     assert_eq!(resp.status(), 200);
-    assert!(str::from_utf8(resp.body()).unwrap().starts_with("<h1>App "));
+    assert!(
+      str::from_utf8(resp.body().as_bytes().unwrap())
+        .unwrap()
+        .starts_with("<h1>App ")
+    );
   }
 }
 
@@ -166,7 +174,7 @@ async fn repeated_reads_same_content() {
       .await
       .unwrap();
     assert_eq!(resp.status(), 200);
-    assert_eq!(resp.body().as_ref(), BODY);
+    assert_eq!(resp.body().as_bytes().unwrap(), BODY);
   }
 }
 
@@ -188,7 +196,7 @@ async fn concurrent_reads_same_content() {
   for handle in handles {
     let resp = handle.await.unwrap().unwrap();
     assert_eq!(resp.status(), 200);
-    assert_eq!(resp.body().as_ref(), BODY);
+    assert_eq!(resp.body().as_bytes().unwrap(), BODY);
   }
 }
 
@@ -203,7 +211,7 @@ async fn empty_file_served() {
     .unwrap();
 
   assert_eq!(resp.status(), 200);
-  assert_eq!(resp.body().len(), 0);
+  assert_eq!(resp.body().as_bytes().unwrap().len(), 0);
 }
 
 #[tokio::test]

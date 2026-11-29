@@ -1241,7 +1241,7 @@ mod tests {
     let mut tampered = TestingBundle::new("app", "1.0.0");
     tampered.add_entry(
       "/index.html",
-      BundleEntry::new(b"tampered", Compression::Lz4, "text/html", None),
+      BundleEntry::new(b"tampered", Compression::Lz4, "text/html", None, None),
     );
     let filepath = source.get_remote_bundle_filepath("app", "1.0.0").unwrap();
     tokio::fs::write(&filepath, tampered.make_bundle_data().unwrap())
