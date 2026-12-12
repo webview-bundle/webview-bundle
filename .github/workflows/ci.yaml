@@ -206,7 +206,7 @@ jobs:
           exit 1
       - name: Install tauri-driver
         if: ${{ !matrix.settings.build_only && matrix.settings.host == 'ubuntu-latest' }}
-        run: cargo install tauri-driver --locked
+        run: cargo install tauri-driver --locked --version 2.1.0
       - name: Run e2e test with xvfb (Linux)
         if: ${{ !matrix.settings.build_only && matrix.settings.host == 'ubuntu-latest' }}
         run: xvfb-run -a --server-args="-screen 0 1280x1024x24" yarn vitest run --config vitest.e2e.workspace.ts
