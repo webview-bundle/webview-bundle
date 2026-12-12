@@ -34,5 +34,5 @@
     "form-data": "^4.0.6",
     "fs-xattr@npm:^0.3.0": "https://github.com/seokju-na/fs-xattr.git#commit=750966126d2f8fd251be216d4eb4c8b4f85ce54c"
   },
-  "packageManager": "yarn@4.18.1"
+  "packageManager": "yarn@4.19.0"
 }
