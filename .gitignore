@@ -21,7 +21,6 @@ out
 artifacts-merged/
 *.node
 .next
-/Cargo.lock
 **/package.tgz
 **/*.env
 .DS_Store*
