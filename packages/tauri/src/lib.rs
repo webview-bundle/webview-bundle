@@ -84,7 +84,17 @@ pub fn init<R: Runtime>(config: Config<R>) -> TauriPlugin<R> {
           let protocol = wvb
             .get_protocol(&scheme)
             .unwrap_or_else(|| panic!("protocol not found: {scheme}"));
-          match protocol.handle(req).await {
+          let resp = match protocol.handle(req).await {
+            Ok(resp) => {
+              let (parts, body) = resp.into_parts();
+              body
+                .into_bytes()
+                .await
+                .map(|body| tauri::http::Response::from_parts(parts, body))
+            }
+            Err(e) => Err(e),
+          };
+          match resp {
             Ok(resp) => res.respond(resp),
             Err(e) => res.respond(wvb.error_response(&scheme, &Error::Core(e))),
           }

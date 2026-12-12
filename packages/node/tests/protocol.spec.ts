@@ -20,6 +20,7 @@ import {
   BundleBuilder,
   BundleProtocol,
   type ErrorCode,
+  type HttpResponse,
   isWebviewBundleError,
   ProxyProtocol,
   Source,
@@ -98,7 +99,7 @@ describe('bundle protocol', () => {
     const protocol = new BundleProtocol(await makeSource());
     const resp = await protocol.handle('get', 'wvb://app.wvb/index.html');
     expect(resp.status).toBe(200);
-    expect(resp.body.toString('utf8')).toBe('<h1>index</h1>');
+    expect(resp.chunk.toString('utf8')).toBe('<h1>index</h1>');
   });
 
   // What `bundleProtocol()` in @wvb/electron passes when its config sets neither resolver.
@@ -109,7 +110,7 @@ describe('bundle protocol', () => {
     });
     const resp = await protocol.handle('get', 'wvb://app.wvb/about');
     expect(resp.status).toBe(200);
-    expect(resp.body.toString('utf8')).toBe('<h1>about dir</h1>');
+    expect(resp.chunk.toString('utf8')).toBe('<h1>about dir</h1>');
   });
 
   it('resolves the bundle from a path segment', async () => {
@@ -123,7 +124,7 @@ describe('bundle protocol', () => {
     const protocol = new BundleProtocol(source, { bundleResolver: { type: 'pathname' } });
     const resp = await protocol.handle('get', 'wvb://cdn.example.com/app/index.html');
     expect(resp.status).toBe(200);
-    expect(resp.body.toString('utf8')).toBe('<h1>by path</h1>');
+    expect(resp.chunk.toString('utf8')).toBe('<h1>by path</h1>');
 
     // segmentIndex selects which segment names the bundle: 1 is "index.html" here.
     const second = new BundleProtocol(source, {
@@ -145,7 +146,7 @@ describe('bundle protocol', () => {
     });
     const resp = await protocol.handle('get', 'wvb://app.wvb/index.html');
     expect(resp.status).toBe(200);
-    expect(resp.body.toString('utf8')).toBe('<h1>full</h1>');
+    expect(resp.chunk.toString('utf8')).toBe('<h1>full</h1>');
   });
 
   it('resolves the nth hostname segment', async () => {
@@ -173,7 +174,7 @@ describe('bundle protocol', () => {
     const protocol = new BundleProtocol(await makeSource(), { pathResolver });
     const resp = await protocol.handle('get', 'wvb://app.wvb/about');
     expect(resp.status).toBe(200);
-    expect(resp.body.toString('utf8')).toBe(body);
+    expect(resp.chunk.toString('utf8')).toBe(body);
   });
 
   it('serves the path as-is with the exact path resolver', async () => {
@@ -203,7 +204,187 @@ describe('bundle protocol', () => {
     const protocol = new BundleProtocol(source);
     const resp = await protocol.handle('get', 'wvb://app.wvb/index.html');
     expect(resp.status).toBe(200);
-    expect(resp.body.toString('utf8')).toBe('<h1>index</h1>');
+    expect(resp.chunk.toString('utf8')).toBe('<h1>index</h1>');
+  });
+
+  describe('range requests on media', () => {
+    const MEDIA_LEN = 3_000_000;
+    const MAX_PART_LEN = 1000 * 1024;
+    const media = Buffer.alloc(MEDIA_LEN);
+    for (let i = 0; i < MEDIA_LEN; i++) {
+      media[i] = (i * 31) % 251;
+    }
+
+    // `/video.mp4` is stored as-is, `/video.lz4.mp4` compressed, with the same bytes.
+    async function makeMediaSource() {
+      const source = new Source({ builtinDir, remoteDir });
+      const builder = new BundleBuilder();
+      builder.insertEntry('/video.mp4', media, 'video/mp4', undefined, 'no');
+      builder.insertEntry('/video.lz4.mp4', media, 'video/mp4', undefined, 'lz4');
+      await install(source, 'app', builder);
+      return source;
+    }
+
+    it('stores the media entry without compression', async () => {
+      const descriptor = await (await makeMediaSource()).fetchDescriptor('app');
+      const entry = descriptor.index().getEntry('/video.mp4');
+      expect(entry?.compression).toBe('no');
+      expect(entry?.len).toBe(MEDIA_LEN);
+      expect(descriptor.index().getEntry('/video.lz4.mp4')?.compression).toBe('lz4');
+    });
+
+    it.each(['/video.mp4', '/video.lz4.mp4'])('serves a single range of %s', async entryPath => {
+      const protocol = new BundleProtocol(await makeMediaSource());
+      const resp = await protocol.handle('get', `wvb://app.wvb${entryPath}`, {
+        Range: 'bytes=2000000-2000099',
+      });
+      expect(resp.status).toBe(206);
+      expect(resp.headers['content-range']).toBe(`bytes 2000000-2000099/${MEDIA_LEN}`);
+      expect(resp.headers['content-length']).toBe('100');
+      expect(resp.chunk.equals(media.subarray(2_000_000, 2_000_100))).toBe(true);
+    });
+
+    it('serves suffix and open-ended ranges', async () => {
+      const protocol = new BundleProtocol(await makeMediaSource());
+      const suffix = await protocol.handle('get', 'wvb://app.wvb/video.mp4', {
+        Range: 'bytes=-100',
+      });
+      expect(suffix.status).toBe(206);
+      expect(suffix.chunk.equals(media.subarray(MEDIA_LEN - 100))).toBe(true);
+
+      // An open-ended range is answered with the whole rest of the entry.
+      const open = await protocol.handle('get', 'wvb://app.wvb/video.mp4', { Range: 'bytes=0-' });
+      expect(open.status).toBe(206);
+      expect(open.headers['content-range']).toBe(`bytes 0-${MEDIA_LEN - 1}/${MEDIA_LEN}`);
+      expect((await open.bytes()).equals(media)).toBe(true);
+    });
+
+    it('caps open-ended ranges in buffered mode', async () => {
+      const protocol = new BundleProtocol(await makeMediaSource(), {
+        bodyMode: { type: 'buffered' },
+      });
+      const open = await protocol.handle('get', 'wvb://app.wvb/video.mp4', { Range: 'bytes=0-' });
+      expect(open.status).toBe(206);
+      expect(open.done).toBe(true);
+      expect(open.headers['content-range']).toBe(`bytes 0-${MAX_PART_LEN - 1}/${MEDIA_LEN}`);
+      expect(open.chunk.equals(media.subarray(0, MAX_PART_LEN))).toBe(true);
+
+      const full = await protocol.handle('get', 'wvb://app.wvb/video.lz4.mp4');
+      expect(full.done).toBe(true);
+      expect(full.chunk.equals(media)).toBe(true);
+    });
+
+    it('serves multiple ranges as multipart/byteranges', async () => {
+      const protocol = new BundleProtocol(await makeMediaSource());
+      const resp = await protocol.handle('get', 'wvb://app.wvb/video.mp4', {
+        Range: 'bytes=0-9,2999990-2999999',
+      });
+      expect(resp.status).toBe(206);
+      expect(resp.headers['content-type']).toMatch(/^multipart\/byteranges; boundary=/);
+      for (const [start, end] of [
+        [0, 9],
+        [2_999_990, 2_999_999],
+      ] as const) {
+        const part = Buffer.concat([
+          Buffer.from(`content-range: bytes ${start}-${end}/${MEDIA_LEN}\r\n\r\n`),
+          media.subarray(start, end + 1),
+        ]);
+        expect(resp.chunk.includes(part)).toBe(true);
+      }
+    });
+
+    it('rejects an unsatisfiable range with 416', async () => {
+      const protocol = new BundleProtocol(await makeMediaSource());
+      const resp = await protocol.handle('get', 'wvb://app.wvb/video.mp4', {
+        Range: `bytes=${MEDIA_LEN}-`,
+      });
+      expect(resp.status).toBe(416);
+      expect(resp.headers['content-range']).toBe(`bytes */${MEDIA_LEN}`);
+    });
+
+    it('answers HEAD with a range without a body', async () => {
+      const protocol = new BundleProtocol(await makeMediaSource());
+      const resp = await protocol.handle('head', 'wvb://app.wvb/video.mp4', {
+        Range: 'bytes=0-99',
+      });
+      expect(resp.status).toBe(206);
+      expect(resp.headers['content-length']).toBe('100');
+      expect(resp.chunk.length).toBe(0);
+    });
+
+    async function readAll(resp: HttpResponse): Promise<Buffer> {
+      const parts = [resp.chunk];
+      if (!resp.done) {
+        for (let part = await resp.next(); part != null; part = await resp.next()) {
+          expect(part.length).toBeGreaterThan(0);
+          parts.push(part);
+        }
+      }
+      return Buffer.concat(parts);
+    }
+
+    it.each(['/video.mp4', '/video.lz4.mp4'])('streams the whole of %s', async entryPath => {
+      const protocol = new BundleProtocol(await makeMediaSource());
+      const resp = await protocol.handle('get', `wvb://app.wvb${entryPath}`);
+      expect(resp.status).toBe(200);
+      expect(resp.headers['content-length']).toBe(`${MEDIA_LEN}`);
+      expect(resp.done).toBe(false);
+      expect(resp.chunk.length).toBeLessThan(MEDIA_LEN);
+      expect((await readAll(resp)).equals(media)).toBe(true);
+      expect(await resp.next()).toBeNull();
+
+      const again = await protocol.handle('get', `wvb://app.wvb${entryPath}`);
+      expect((await again.bytes()).equals(media)).toBe(true);
+    });
+
+    it.each(['/video.mp4', '/video.lz4.mp4'])(
+      'streams an open-ended range of %s without capping it',
+      async entryPath => {
+        const protocol = new BundleProtocol(await makeMediaSource());
+        const resp = await protocol.handle('get', `wvb://app.wvb${entryPath}`, {
+          Range: 'bytes=1000-',
+        });
+        expect(resp.status).toBe(206);
+        expect(resp.headers['content-range']).toBe(`bytes 1000-${MEDIA_LEN - 1}/${MEDIA_LEN}`);
+        expect((await readAll(resp)).equals(media.subarray(1000))).toBe(true);
+      }
+    );
+
+    it('sends bodies up to the stream threshold in one chunk', async () => {
+      const protocol = new BundleProtocol(await makeMediaSource(), {
+        bodyMode: { type: 'auto', streamThreshold: 100 },
+      });
+      const small = await protocol.handle('get', 'wvb://app.wvb/video.mp4', {
+        Range: 'bytes=0-99',
+      });
+      expect(small.done).toBe(true);
+      expect(small.chunk.equals(media.subarray(0, 100))).toBe(true);
+      expect(await small.next()).toBeNull();
+
+      const large = await protocol.handle('get', 'wvb://app.wvb/video.mp4', {
+        Range: 'bytes=0-100',
+      });
+      expect(large.done).toBe(false);
+      expect((await readAll(large)).equals(media.subarray(0, 101))).toBe(true);
+    });
+
+    it('sends multiple ranges, HEAD and missing paths in one chunk', async () => {
+      const protocol = new BundleProtocol(await makeMediaSource());
+      const multi = await protocol.handle('get', 'wvb://app.wvb/video.mp4', {
+        Range: 'bytes=0-9,2999990-2999999',
+      });
+      expect(multi.done).toBe(true);
+      expect(multi.chunk.includes(media.subarray(2_999_990))).toBe(true);
+
+      const head = await protocol.handle('head', 'wvb://app.wvb/video.mp4');
+      expect(head.status).toBe(200);
+      expect(head.done).toBe(true);
+      expect(head.chunk.length).toBe(0);
+
+      const missing = await protocol.handle('get', 'wvb://app.wvb/missing.mp4');
+      expect(missing.status).toBe(404);
+      expect(missing.done).toBe(true);
+    });
   });
 
   it("fails when the source's data checksum seed does not match the packed seed", async () => {
@@ -246,14 +427,14 @@ describe('proxy protocol', () => {
     const protocol = new ProxyProtocol({ 'app.wvb': `http://localhost:${port}` });
     const resp = await protocol.handle('get', 'wvb://app.wvb/index.html');
     expect(resp.status).toBe(200);
-    expect(resp.body.toString('utf8')).toBe('<h1>proxied</h1>');
+    expect(resp.chunk.toString('utf8')).toBe('<h1>proxied</h1>');
   });
 
   it('appends the path and query of the request to the proxy target', async () => {
     const protocol = new ProxyProtocol({ 'app.wvb': `http://localhost:${port}` });
     const resp = await protocol.handle('get', 'wvb://app.wvb/api/data?foo=bar');
     expect(resp.status).toBe(200);
-    expect(JSON.parse(resp.body.toString('utf8'))).toEqual({ foo: 'bar' });
+    expect(JSON.parse(resp.chunk.toString('utf8'))).toEqual({ foo: 'bar' });
   });
 
   it('rejects a host that is not mapped', async () => {
@@ -272,7 +453,7 @@ describe('proxy protocol', () => {
       'If-None-Match': '"v1"',
     });
     expect(resp.status).toBe(304);
-    expect(resp.body.length).toBe(0);
+    expect(resp.chunk.length).toBe(0);
   });
 
   it('forwards the request body to the proxy target', async () => {
@@ -284,7 +465,7 @@ describe('proxy protocol', () => {
       Buffer.from(JSON.stringify({ hello: 'world' }))
     );
     expect(resp.status).toBe(200);
-    expect(JSON.parse(resp.body.toString('utf8'))).toEqual({ received: { hello: 'world' } });
+    expect(JSON.parse(resp.chunk.toString('utf8'))).toEqual({ received: { hello: 'world' } });
   });
 
   it('proxies with a custom resolver', async () => {
@@ -295,7 +476,7 @@ describe('proxy protocol', () => {
     });
     const resp = await protocol.handle('get', 'wvb://app.wvb/index.html');
     expect(resp.status).toBe(200);
-    expect(resp.body.toString('utf8')).toBe('<h1>proxied</h1>');
+    expect(resp.chunk.toString('utf8')).toBe('<h1>proxied</h1>');
     expect(seen).toEqual(['wvb://app.wvb/index.html']);
 
     // `null` means "do not proxy".

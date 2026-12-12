@@ -5,8 +5,11 @@ export {
   BundleDescriptor,
   type BundleHeader,
   type BundleIndex,
+  type ByteRange,
   type ChecksumWriteOptions,
+  type Compression,
   contentTypeForPath,
+  EntryStream,
   type HeaderWriterOptions,
   type IndexEntry,
   type IndexWriterOptions,
@@ -39,6 +42,7 @@ export {
   parseIntegrity,
 } from './integrity.ts';
 export {
+  type BodyMode,
   BundleProtocol,
   type BundleProtocolOptions,
   type HostnameSegment,

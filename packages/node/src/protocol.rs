@@ -99,14 +99,50 @@ impl From<UriPathResolver> for protocol::UriPathResolver {
   }
 }
 
+/// How the bundle protocol sends entry data in response bodies.
+///
+/// - `auto`: sends a body of up to `streamThreshold` bytes (default: 1 MiB) in memory, and streams
+///   a larger one from the bundle file in parts of about `partSize` bytes (default: 1 MiB).
+/// - `buffered`: always sends the body in bytes.
+///
+/// @example
+/// ```typescript
+/// const bodyMode: BodyMode = { type: 'auto', streamThreshold: 4 * 1024 * 1024 };
+/// ```
+#[napi(discriminant_case = "snake_case", object_to_js = false)]
+pub enum BodyMode {
+  Auto {
+    stream_threshold: Option<u32>,
+    part_size: Option<u32>,
+  },
+  Buffered,
+}
+
+impl From<BodyMode> for protocol::BodyMode {
+  fn from(value: BodyMode) -> Self {
+    match value {
+      BodyMode::Auto {
+        stream_threshold,
+        part_size,
+      } => Self::Auto {
+        stream_threshold: stream_threshold.map_or(protocol::DEFAULT_STREAM_THRESHOLD, u64::from),
+        part_size: part_size.map_or(wvb::DEFAULT_STREAM_PART_SIZE, |x| x as usize),
+      },
+      BodyMode::Buffered => Self::Buffered,
+    }
+  }
+}
+
 /// Options for the bundle protocol.
 ///
 /// @property {UriBundleResolver} [bundleResolver] - How the bundle name is resolved (default: first hostname segment)
 /// @property {UriPathResolver} [pathResolver] - How the file path is resolved (default: 'directory_index')
+/// @property {BodyMode} [bodyMode] - How response bodies are sent (default: `{ type: 'auto' }`)
 #[napi(object, object_to_js = false)]
 pub struct BundleProtocolOptions {
   pub bundle_resolver: Option<UriBundleResolver>,
   pub path_resolver: Option<UriPathResolver>,
+  pub body_mode: Option<BodyMode>,
 }
 
 /// Protocol handler for serving files from bundle sources.
@@ -180,6 +216,9 @@ impl BundleProtocol {
       if let Some(path_resolver) = options.path_resolver {
         inner = inner.set_path_resolver(path_resolver.into());
       }
+      if let Some(body_mode) = options.body_mode {
+        inner = inner.set_body_mode(body_mode.into());
+      }
     }
     Self {
       inner: Arc::new(inner),
@@ -201,7 +240,7 @@ impl BundleProtocol {
   /// // GET request
   /// const response = await protocol.handle('get', 'bundle://app/index.html');
   /// if (response.status === 200) {
-  ///   console.log(response.body.toString('utf-8'));
+  ///   console.log((await response.bytes()).toString('utf-8'));
   /// }
   /// ```
   ///
@@ -221,11 +260,9 @@ impl BundleProtocol {
   ) -> crate::Outcome<HttpResponse> {
     crate::Outcome::from_future(async {
       let req = request(method, uri, headers, body)?;
-      self
-        .inner
-        .handle(req)
+      let response = self.inner.handle(req).await.map_err(crate::Error::Core)?;
+      HttpResponse::new(response)
         .await
-        .map(HttpResponse::from)
         .map_err(crate::Error::Core)
     })
     .await
@@ -344,11 +381,9 @@ impl ProxyProtocol {
   ) -> crate::Outcome<HttpResponse> {
     crate::Outcome::from_future(async {
       let req = request(method, uri, headers, body)?;
-      self
-        .inner
-        .handle(req)
+      let response = self.inner.handle(req).await.map_err(crate::Error::Core)?;
+      HttpResponse::new(response)
         .await
-        .map(HttpResponse::from)
         .map_err(crate::Error::Core)
     })
     .await

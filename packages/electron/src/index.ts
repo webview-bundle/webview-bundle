@@ -6,6 +6,7 @@ export type {
 } from '@wvb/node/binding';
 export { isWebviewBundleError } from '@wvb/node/binding';
 export type {
+  BodyMode,
   BundleProtocolConfig,
   HostnameSegment,
   Protocol,

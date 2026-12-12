@@ -491,7 +491,7 @@ describe('builtin with a remote target', () => {
     });
     const response = await new BundleProtocol(source, {}).handle('get', 'app://app-a.wvb/', {});
     expect(response.status).toBe(200);
-    expect(response.body?.toString('utf8')).toBe('<h1>app-a</h1>');
+    expect(response.chunk.toString('utf8')).toBe('<h1>app-a</h1>');
   });
 
   it('records the metadata the remote reported in the manifest', async () => {

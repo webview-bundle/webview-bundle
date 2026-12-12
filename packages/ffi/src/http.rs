@@ -1,8 +1,9 @@
-use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ops::Deref;
+use std::sync::Arc;
 use wvb::http;
 use wvb::http::HeaderMap;
+use wvb::protocol::{ProtocolResponse, ResponseBody, ResponseStream};
 
 /// HTTP request method exposed to FFI consumers.
 #[derive(uniffi::Enum, Clone, Debug)]
@@ -79,23 +80,105 @@ impl From<&HeaderMap> for HttpHeaders {
 }
 
 /// HTTP response returned by protocol handlers.
-#[derive(uniffi::Record, Clone, Debug)]
+///
+/// The body comes in `chunk()`, and for a body streamed from the bundle file (one larger than the
+/// protocol's stream threshold) in the parts `next()` returns after it. Use `bytes()` to read a
+/// body into memory as a whole.
+#[derive(uniffi::Object)]
 pub struct HttpResponse {
-  pub status: u16,
-  pub headers: HashMap<String, String>,
-  pub body: Vec<u8>,
+  status: u16,
+  headers: HashMap<String, String>,
+  chunk: Vec<u8>,
+  done: bool,
+  rest: tokio::sync::Mutex<Option<Box<dyn ResponseStream>>>,
 }
 
-impl From<http::Response<Cow<'static, [u8]>>> for HttpResponse {
-  fn from(value: http::Response<Cow<'static, [u8]>>) -> Self {
-    let status = value.status().as_u16();
-    let headers = HttpHeaders::from(value.headers()).0;
-    let body = value.body().to_vec();
-    HttpResponse {
-      status,
-      headers,
-      body,
+impl HttpResponse {
+  /// Takes the first part of a streamed body along with the headers, so a small body is returned
+  /// in one call.
+  pub(crate) async fn new(response: ProtocolResponse) -> Result<Arc<Self>, crate::Error> {
+    let (parts, body) = response.into_parts();
+    let (chunk, rest) = match body {
+      ResponseBody::Bytes(bytes) => (bytes.into_owned(), None),
+      ResponseBody::Stream(mut stream) => match stream.next().await? {
+        Some(chunk) => (chunk, Some(stream)),
+        None => (Vec::new(), None),
+      },
+    };
+    Ok(Arc::new(Self {
+      status: parts.status.as_u16(),
+      headers: HttpHeaders::from(&parts.headers).0,
+      chunk,
+      done: rest.is_none(),
+      rest: tokio::sync::Mutex::new(rest),
+    }))
+  }
+}
+
+#[uniffi::export]
+impl HttpResponse {
+  /// HTTP status code.
+  pub fn status(&self) -> u16 {
+    self.status
+  }
+
+  /// Response headers.
+  pub fn headers(&self) -> HashMap<String, String> {
+    self.headers.clone()
+  }
+
+  /// The body if `is_done()`. Otherwise its first part, followed by the parts of `next()`.
+  pub fn chunk(&self) -> Vec<u8> {
+    self.chunk.clone()
+  }
+
+  /// Whether `chunk()` is known to hold the whole body.
+  pub fn is_done(&self) -> bool {
+    self.done
+  }
+}
+
+#[uniffi::export]
+impl HttpResponse {
+  /// Like `next()`, but blocks the calling thread until the part is read instead of suspending.
+  ///
+  /// Use it from a thread that may block, such as the one a WebView reads a response body
+  /// stream on, to avoid the cost of an async call per part.
+  pub fn next_blocking(&self) -> Result<Option<Vec<u8>>, crate::Error> {
+    crate::runtime::block_on(self.next())
+  }
+}
+
+#[uniffi::export(async_runtime = "tokio")]
+impl HttpResponse {
+  /// Reads the next part of the body after `chunk()`, or `None` once the body is finished.
+  pub async fn next(&self) -> Result<Option<Vec<u8>>, crate::Error> {
+    let mut rest = self.rest.lock().await;
+    let Some(stream) = rest.as_mut() else {
+      return Ok(None);
+    };
+    match stream.next().await {
+      Ok(Some(part)) => Ok(Some(part)),
+      Ok(None) => {
+        *rest = None;
+        Ok(None)
+      }
+      Err(e) => {
+        *rest = None;
+        Err(e.into())
+      }
     }
+  }
+
+  /// Reads the whole body into memory: `chunk()` and every part after it.
+  pub async fn bytes(&self) -> Result<Vec<u8>, crate::Error> {
+    let mut data = self.chunk.clone();
+    if let Some(mut stream) = self.rest.lock().await.take() {
+      while let Some(part) = stream.next().await? {
+        data.extend_from_slice(&part);
+      }
+    }
+    Ok(data)
   }
 }
 

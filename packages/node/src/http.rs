@@ -1,10 +1,10 @@
 use napi::bindgen_prelude::Buffer;
 use napi_derive::napi;
-use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ops::Deref;
 use wvb::http;
 use wvb::http::HeaderMap;
+use wvb::protocol::{ProtocolResponse, ResponseBody, ResponseStream};
 
 #[napi(string_enum = "lowercase")]
 pub enum HttpMethod {
@@ -77,23 +77,111 @@ impl From<&HeaderMap> for HttpHeaders {
   }
 }
 
-#[napi(object)]
+/// HTTP response returned by a protocol handler.
+///
+/// The body comes in `chunk`, and for a body streamed from the bundle file (one larger than the
+/// protocol's stream threshold) in the parts `next()` returns after it. Use `bytes()` to read a
+/// body into memory as a whole.
+///
+/// @example
+/// ```typescript
+/// const response = await protocol.handle('get', 'bundle://app/video.mp4');
+/// sink.write(response.chunk);
+/// if (!response.done) {
+///   for (let part = await response.next(); part != null; part = await response.next()) {
+///     sink.write(part);
+///   }
+/// }
+/// ```
+#[napi]
 pub struct HttpResponse {
-  pub status: u16,
-  pub headers: HashMap<String, String>,
-  pub body: Buffer,
+  status: u16,
+  headers: HashMap<String, String>,
+  chunk: Vec<u8>,
+  done: bool,
+  rest: tokio::sync::Mutex<Option<Box<dyn ResponseStream>>>,
 }
 
-impl From<http::Response<Cow<'static, [u8]>>> for HttpResponse {
-  fn from(value: http::Response<Cow<'static, [u8]>>) -> Self {
-    let status = value.status().as_u16();
-    let headers = HttpHeaders::from(value.headers()).0;
-    let body = Buffer::from(value.body().as_ref());
-    HttpResponse {
-      status,
-      headers,
-      body,
-    }
+impl HttpResponse {
+  pub(crate) async fn new(response: ProtocolResponse) -> Result<Self, wvb::Error> {
+    let (parts, body) = response.into_parts();
+    let (chunk, rest) = match body {
+      ResponseBody::Bytes(bytes) => (bytes.into_owned(), None),
+      ResponseBody::Stream(mut stream) => match stream.next().await? {
+        Some(chunk) => (chunk, Some(stream)),
+        None => (Vec::new(), None),
+      },
+    };
+    Ok(Self {
+      status: parts.status.as_u16(),
+      headers: HttpHeaders::from(&parts.headers).0,
+      chunk,
+      done: rest.is_none(),
+      rest: tokio::sync::Mutex::new(rest),
+    })
+  }
+}
+
+#[napi]
+impl HttpResponse {
+  /// HTTP status code.
+  #[napi(getter)]
+  pub fn status(&self) -> u16 {
+    self.status
+  }
+
+  /// Response headers.
+  #[napi(getter)]
+  pub fn headers(&self) -> HashMap<String, String> {
+    self.headers.clone()
+  }
+
+  #[napi(getter)]
+  pub fn chunk(&self) -> Buffer {
+    Buffer::from(self.chunk.clone())
+  }
+
+  #[napi(getter)]
+  pub fn done(&self) -> bool {
+    self.done
+  }
+
+  #[napi]
+  pub async fn next(&self) -> crate::Outcome<Option<Buffer>> {
+    crate::Outcome::from_future(async {
+      let mut rest = self.rest.lock().await;
+      let Some(stream) = rest.as_mut() else {
+        return Ok(None);
+      };
+      match stream.next().await {
+        Ok(Some(part)) => Ok(Some(Buffer::from(part))),
+        Ok(None) => {
+          *rest = None;
+          Ok(None)
+        }
+        Err(e) => {
+          *rest = None;
+          Err(crate::Error::Core(e))
+        }
+      }
+    })
+    .await
+  }
+
+  #[napi]
+  pub async fn bytes(&self) -> crate::Outcome<Buffer> {
+    crate::Outcome::from_future(async {
+      let mut data = self.chunk.clone();
+      let mut rest = self.rest.lock().await;
+      if let Some(stream) = rest.take() {
+        let mut stream = stream;
+        while let Some(part) = stream.next().await.map_err(crate::Error::Core)? {
+          data.extend_from_slice(&part);
+        }
+      }
+      Ok(Buffer::from(data))
+    })
+    .await
   }
 }
 

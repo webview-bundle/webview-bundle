@@ -32,7 +32,6 @@ p384               = "0.13.1"
 percent-encoding   = "2.3.2"
 reqwest            = { version = "0.13.4", default-features = false }
 rsa                = "0.9.8"
-rstest             = "0.28.0"
 rustls             = { version = "0.23", default-features = false }
 semver             = "1.0"
 serde              = "1.0"

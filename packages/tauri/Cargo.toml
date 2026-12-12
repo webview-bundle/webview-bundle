@@ -14,7 +14,7 @@ serde     = { workspace = true }
 tauri     = { workspace = true, features = ["unstable"] }
 thiserror = { workspace = true }
 tracing   = { workspace = true }
-wvb       = { workspace = true, features = ["full"] }
+wvb       = { workspace = true, features = ["runtime"] }
 
 [build-dependencies]
 tauri-plugin = { workspace = true, features = ["build"] }

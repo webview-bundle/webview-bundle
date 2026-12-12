@@ -1,7 +1,9 @@
 #![allow(dead_code)]
 
 use crate::error::ErrorCode;
-use crate::result::{WvbResult, core_err, err_result, null_handle_err, ok_handle, ok_result};
+use crate::result::{
+  WvbResult, core_err, data_result, err_result, null_handle_err, ok_handle, ok_result,
+};
 use crate::source::WvbSource;
 use crate::{cstr, runtime};
 use serde::{Deserialize, Serialize};
@@ -11,8 +13,10 @@ use std::ffi::c_char;
 use std::sync::Arc;
 use wvb::http;
 use wvb::protocol::{
-  BundleProtocol, HostnameSegment as CoreHostnameSegment, Protocol, ProxyProtocol, ProxyResolver,
-  UriBundleResolver as CoreUriBundleResolver, UriPathResolver as CoreUriPathResolver,
+  BodyMode as CoreBodyMode, BundleProtocol, DEFAULT_STREAM_THRESHOLD,
+  HostnameSegment as CoreHostnameSegment, Protocol, ProxyProtocol, ProxyResolver, ResponseBody,
+  ResponseStream, UriBundleResolver as CoreUriBundleResolver,
+  UriPathResolver as CoreUriPathResolver,
 };
 
 /// Which hostname segment names the bundle.
@@ -98,11 +102,39 @@ impl From<UriPathResolver> for CoreUriPathResolver {
   }
 }
 
+/// How response bodies are sent. The TypeScript counterpart is hand-written in `lib/protocol.ts`.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum BodyMode {
+  #[serde(rename_all = "camelCase")]
+  Auto {
+    stream_threshold: Option<u64>,
+    part_size: Option<usize>,
+  },
+  Buffered,
+}
+
+impl From<BodyMode> for CoreBodyMode {
+  fn from(value: BodyMode) -> Self {
+    match value {
+      BodyMode::Auto {
+        stream_threshold,
+        part_size,
+      } => Self::Auto {
+        stream_threshold: stream_threshold.unwrap_or(DEFAULT_STREAM_THRESHOLD),
+        part_size: part_size.unwrap_or(wvb::DEFAULT_STREAM_PART_SIZE),
+      },
+      BodyMode::Buffered => Self::Buffered,
+    }
+  }
+}
+
 #[derive(Debug, Clone, Copy, Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BundleProtocolOptions {
   pub bundle_resolver: Option<UriBundleResolver>,
   pub path_resolver: Option<UriPathResolver>,
+  pub body_mode: Option<BodyMode>,
 }
 
 /// HTTP method accepted by a protocol handler (case-insensitive on the wire).
@@ -155,6 +187,9 @@ pub unsafe extern "C" fn wvb_bundle_protocol_new(
     }
     if let Some(path_resolver) = options.path_resolver {
       protocol = protocol.set_path_resolver(path_resolver.into());
+    }
+    if let Some(body_mode) = options.body_mode {
+      protocol = protocol.set_body_mode(body_mode.into());
     }
   }
   let protocol: Arc<dyn Protocol> = Arc::new(protocol);
@@ -257,21 +292,88 @@ fn handle_request(
     Err(e) => return err_result(ErrorCode::InvalidRequest, format!("bad request: {e}")),
   };
 
-  match runtime().block_on(async move { proto.handle(request).await }) {
-    Ok(response) => {
+  // A streamed body comes back as its first part, with the rest left to `wvb_response_next`, so a
+  // small body is still answered in one call.
+  let response = runtime().block_on(async move {
+    let (parts, body) = proto.handle(request).await?.into_parts();
+    let (chunk, rest) = match body {
+      ResponseBody::Bytes(bytes) => (bytes.into_owned(), None),
+      ResponseBody::Stream(mut stream) => match stream.next().await? {
+        Some(chunk) => (chunk, Some(stream)),
+        None => (Vec::new(), None),
+      },
+    };
+    Ok::<_, wvb::Error>((parts, chunk, rest))
+  });
+  match response {
+    Ok((parts, chunk, rest)) => {
       let mut headers = serde_json::Map::new();
-      for (name, value) in response.headers() {
+      for (name, value) in &parts.headers {
         headers.insert(
           name.as_str().to_string(),
           serde_json::Value::String(String::from_utf8_lossy(value.as_bytes()).into_owned()),
         );
       }
-      let status = response.status().as_u16();
+      let stream = rest.map(|rest| {
+        let handle = Box::into_raw(Box::new(WvbResponseStream {
+          inner: Arc::new(tokio::sync::Mutex::new(Some(rest))),
+        }));
+        (handle as usize).to_string()
+      });
       ok_result(
-        serde_json::json!({ "status": status, "headers": headers }),
-        response.body().as_ref().to_vec(),
+        serde_json::json!({ "status": parts.status.as_u16(), "headers": headers, "stream": stream }),
+        chunk,
       )
     }
     Err(e) => core_err(e),
+  }
+}
+
+/// The rest of a streamed response body, after the part `wvb_protocol_handle` returned.
+pub struct WvbResponseStream {
+  inner: Arc<tokio::sync::Mutex<Option<Box<dyn ResponseStream>>>>,
+}
+
+/// Read the next part of a streamed response body: a `data_result` holding the part, or json
+/// `null` once the body is finished. The stream is finished after an error too.
+///
+/// # Safety
+/// `stream` must be a valid `WvbResponseStream`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wvb_response_stream_next(
+  stream: *const WvbResponseStream,
+) -> *mut WvbResult {
+  let Some(stream) = (unsafe { stream.as_ref() }).map(|h| h.inner.clone()) else {
+    return null_handle_err("response stream");
+  };
+  let part = runtime().block_on(async move {
+    let mut inner = stream.lock().await;
+    let Some(rest) = inner.as_mut() else {
+      return Ok(None);
+    };
+    match rest.next().await {
+      Ok(Some(part)) => Ok(Some(part)),
+      Ok(None) => {
+        *inner = None;
+        Ok(None)
+      }
+      Err(e) => {
+        *inner = None;
+        Err(e)
+      }
+    }
+  });
+  match part {
+    Ok(part) => data_result(part),
+    Err(e) => core_err(e),
+  }
+}
+
+/// # Safety
+/// `handle` must be null or a pointer `wvb_protocol_handle` returned as a response's `stream`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wvb_response_stream_free(handle: *mut WvbResponseStream) {
+  if !handle.is_null() {
+    drop(unsafe { Box::from_raw(handle) });
   }
 }

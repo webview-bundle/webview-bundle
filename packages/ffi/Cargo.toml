@@ -29,7 +29,7 @@ infer       = { workspace = true }
 thiserror   = { workspace = true }
 tokio       = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "fs", "io-util"] }
 uniffi      = { workspace = true, features = ["cli", "tokio"] }
-wvb         = { workspace = true, features = ["full"] }
+wvb         = { workspace = true, features = ["runtime"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni                      = "0.22"

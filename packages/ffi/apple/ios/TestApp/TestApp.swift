@@ -4,7 +4,11 @@ import SwiftUI
 struct TestApp: App {
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            if CommandLine.arguments.contains("-wvbRangeTest") || CommandLine.arguments.contains("-wvbBench") {
+                RangeWebView()
+            } else {
+                ContentView()
+            }
         }
     }
 }

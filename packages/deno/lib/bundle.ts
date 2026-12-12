@@ -1,19 +1,23 @@
 import type {
   BundleBuilderOptions,
   BundleHeader,
+  ByteRange,
   ChecksumWriteOptions,
+  Compression,
   HeaderWriterOptions,
   IndexEntry,
   IndexWriterOptions,
   Version,
 } from './bindings.ts';
 import { WebviewBundleError } from './error.ts';
-import { cstr, getLib, readHandle, readResult } from './ffi.ts';
+import { cstr, getLib, readHandle, readJsonAsync, readResult, requireHandle } from './ffi.ts';
 
 export type {
   BundleBuilderOptions,
   BundleHeader,
+  ByteRange,
   ChecksumWriteOptions,
+  Compression,
   HeaderWriterOptions,
   IndexEntry,
   IndexWriterOptions,
@@ -91,13 +95,6 @@ export class Bundle {
     return JSON.parse(json) === null ? null : body;
   }
 
-  /** The stored xxHash-32 checksum of the entry at `path`, or `null` if it does not exist. */
-  getDataChecksum(path: string): number | null {
-    const lib = getLib();
-    const ptr = lib.symbols.wvb_bundle_get_data_checksum(this.pointer, cstr(path));
-    return JSON.parse(readResult(lib, ptr).json) as number | null;
-  }
-
   /** The bundle header (format version + index geometry). */
   header(): BundleHeader {
     const lib = getLib();
@@ -147,13 +144,16 @@ export class BundleBuilder {
 
   /**
    * Adds or replaces the entry at `path`. `contentType` defaults to a type guessed from the path's
-   * extension ({@link contentTypeForPath}). Returns `true` when an existing entry was replaced.
+   * extension ({@link contentTypeForPath}). `compression` defaults to `'lz4'`; `'no'` stores the
+   * data as-is so range requests read only the chunks they cover, which suits media files. Returns
+   * `true` when an existing entry was replaced.
    */
   insertEntry(
     path: string,
     data: Uint8Array<ArrayBuffer>,
     contentType?: string,
-    headers?: Record<string, string>
+    headers?: Record<string, string>,
+    compression?: Compression
   ): boolean {
     const lib = getLib();
     const ptr = lib.symbols.wvb_bundle_builder_insert_entry(
@@ -162,7 +162,8 @@ export class BundleBuilder {
       data,
       BigInt(data.byteLength),
       cstr(contentType ?? contentTypeForPath(path)),
-      cstr(headers != null ? JSON.stringify(headers) : '')
+      cstr(headers != null ? JSON.stringify(headers) : ''),
+      cstr(compression ?? '')
     );
     return JSON.parse(readResult(lib, ptr).json) as boolean;
   }
@@ -238,17 +239,6 @@ export class BundleDescriptor {
     return JSON.parse(json) === null ? null : body;
   }
 
-  /** The stored checksum of the entry at `path`, read from `filepath`, or `null` if absent. */
-  async getDataChecksum(filepath: string, path: string): Promise<number | null> {
-    const lib = getLib();
-    const ptr = await lib.symbols.wvb_descriptor_get_data_checksum(
-      this.#handle,
-      cstr(filepath),
-      cstr(path)
-    );
-    return JSON.parse(readResult(lib, ptr).json) as number | null;
-  }
-
   header(): BundleHeader {
     const lib = getLib();
     const ptr = lib.symbols.wvb_descriptor_header(this.#handle);
@@ -301,11 +291,43 @@ export class LoadedDescriptor {
     return JSON.parse(json) === null ? null : body;
   }
 
-  /** The stored checksum of the entry at `path`, or `null` if it does not exist. */
-  async getDataChecksum(path: string): Promise<number | null> {
+  async getDataRanges(
+    path: string,
+    ranges: ByteRange[]
+  ): Promise<Uint8Array<ArrayBuffer>[] | null> {
     const lib = getLib();
-    const ptr = await lib.symbols.wvb_loaded_descriptor_get_data_checksum(this.#handle, cstr(path));
-    return JSON.parse(readResult(lib, ptr).json) as number | null;
+    const ptr = await lib.symbols.wvb_loaded_descriptor_get_data_ranges(
+      this.#handle,
+      cstr(path),
+      cstr(JSON.stringify(ranges))
+    );
+    const { json, body } = readResult(lib, ptr);
+    const lengths = JSON.parse(json) as number[] | null;
+    if (lengths === null) {
+      return null;
+    }
+    let offset = 0;
+    return lengths.map(length => {
+      const part = body.slice(offset, offset + length);
+      offset += length;
+      return part;
+    });
+  }
+
+  async streamData(
+    path: string,
+    range?: ByteRange,
+    partSize?: number
+  ): Promise<EntryStream | null> {
+    const address = await readJsonAsync<string | null>(
+      getLib().symbols.wvb_loaded_descriptor_stream_data(
+        this.#handle,
+        cstr(path),
+        cstr(range != null ? JSON.stringify(range) : ''),
+        BigInt(partSize ?? -1)
+      )
+    );
+    return address === null ? null : new EntryStream(Deno.UnsafePointer.create(BigInt(address)));
   }
 
   header(): BundleHeader {
@@ -323,6 +345,40 @@ export class LoadedDescriptor {
   free(): void {
     if (this.#ptr !== null) {
       getLib().symbols.wvb_loaded_descriptor_free(this.#ptr);
+      this.#ptr = null;
+    }
+  }
+
+  [Symbol.dispose](): void {
+    this.free();
+  }
+}
+
+export class EntryStream {
+  #ptr: Deno.PointerValue;
+
+  constructor(ptr: Deno.PointerValue) {
+    this.#ptr = ptr;
+  }
+
+  get #handle(): Deno.PointerValue {
+    return requireHandle(this.#ptr, 'EntryStream');
+  }
+
+  async remaining(): Promise<number> {
+    return await readJsonAsync(getLib().symbols.wvb_entry_stream_remaining(this.#handle));
+  }
+
+  async nextPart(): Promise<Uint8Array<ArrayBuffer> | null> {
+    const lib = getLib();
+    const ptr = await lib.symbols.wvb_entry_stream_next_part(this.#handle);
+    const { json, body } = readResult(lib, ptr);
+    return JSON.parse(json) === null ? null : body;
+  }
+
+  free(): void {
+    if (this.#ptr !== null) {
+      getLib().symbols.wvb_entry_stream_free(this.#ptr);
       this.#ptr = null;
     }
   }

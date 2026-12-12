@@ -1,4 +1,5 @@
 import {
+  type BodyMode,
   BundleProtocol,
   type HttpMethod,
   type HttpResponse,
@@ -25,6 +26,11 @@ export interface BundleRoute {
    * `/about` → `/about/index.html`).
    */
   pathResolver?: UriPathResolver;
+  /**
+   * How response bodies are sent (default: `{ type: 'auto' }`, which streams a body larger than
+   * 1 MiB from the bundle file instead of reading it into memory).
+   */
+  bodyMode?: BodyMode;
   errorResponse?: ErrorResponse;
 }
 
@@ -168,6 +174,7 @@ function toHandler({ mountPath, route }: Mount, source: Source): Handler {
   }
   const protocol = new BundleProtocol(source, {
     pathResolver: route.pathResolver,
+    bodyMode: route.bodyMode,
   });
   return {
     mountPath,

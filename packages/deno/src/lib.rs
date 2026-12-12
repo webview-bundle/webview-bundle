@@ -1,5 +1,6 @@
 mod bundle;
 mod cancellation;
+mod compression;
 mod error;
 mod integrity;
 mod options;

@@ -3,10 +3,10 @@
 /** The stable code every {@link WebviewBundleError} carries. */
 export type ErrorCode =
   | 'core.io'
-  | 'core.compress'
-  | 'core.decompress'
-  | 'core.encode'
-  | 'core.decode'
+  | 'core.compression_encode'
+  | 'core.compression_decode'
+  | 'core.cbor_encode'
+  | 'core.cbor_decode'
   | 'core.http'
   | 'core.http_invalid_uri'
   | 'core.cancelled'

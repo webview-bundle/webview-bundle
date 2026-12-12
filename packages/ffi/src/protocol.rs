@@ -92,6 +92,42 @@ pub struct BundleProtocolOptions {
   pub bundle_resolver: Option<BundleResolver>,
   #[uniffi(default = None)]
   pub path_resolver: Option<PathResolver>,
+  /// How response bodies are sent (default: `Auto` with a 1 MiB stream threshold).
+  #[uniffi(default = None)]
+  pub body_mode: Option<BodyMode>,
+}
+
+/// How a [`BundleProtocolHandler`] sends entry data in response bodies.
+#[derive(uniffi::Enum, Clone, Debug)]
+pub enum BodyMode {
+  /// Sends a body of up to `stream_threshold` bytes (default: 1 MiB) in memory, and streams a
+  /// larger one from the bundle file in parts of about `part_size` bytes (default: 1 MiB).
+  ///
+  /// Each part is one call to `HttpResponse.next()`, so a larger `part_size` makes fewer calls,
+  /// holding more of the body in memory at once.
+  Auto {
+    #[uniffi(default = None)]
+    stream_threshold: Option<u64>,
+    #[uniffi(default = None)]
+    part_size: Option<u64>,
+  },
+  /// Always sends the body in bytes.
+  Buffered,
+}
+
+impl From<BodyMode> for protocol::BodyMode {
+  fn from(value: BodyMode) -> Self {
+    match value {
+      BodyMode::Auto {
+        stream_threshold,
+        part_size,
+      } => Self::Auto {
+        stream_threshold: stream_threshold.unwrap_or(protocol::DEFAULT_STREAM_THRESHOLD),
+        part_size: part_size.map_or(wvb::DEFAULT_STREAM_PART_SIZE, |x| x as usize),
+      },
+      BodyMode::Buffered => Self::Buffered,
+    }
+  }
 }
 
 /// Handles HTTP-like requests by serving bundle entries from a [`Source`].
@@ -121,6 +157,9 @@ impl BundleProtocolHandler {
       if let Some(path_resolver) = options.path_resolver {
         inner = inner.set_path_resolver(path_resolver.into());
       }
+      if let Some(body_mode) = options.body_mode {
+        inner = inner.set_body_mode(body_mode.into());
+      }
     }
     Arc::new(BundleProtocolHandler {
       inner: Arc::new(inner),
@@ -138,10 +177,10 @@ impl BundleProtocolHandler {
     uri: String,
     headers: Option<HashMap<String, String>>,
     body: Option<Vec<u8>>,
-  ) -> Result<HttpResponse, crate::Error> {
+  ) -> Result<Arc<HttpResponse>, crate::Error> {
     let req = request(method, uri, headers, body)?;
     let resp = self.inner.handle(req).await?;
-    Ok(HttpResponse::from(resp))
+    HttpResponse::new(resp).await
   }
 }
 
@@ -200,9 +239,9 @@ impl ProxyProtocolHandler {
     uri: String,
     headers: Option<HashMap<String, String>>,
     body: Option<Vec<u8>>,
-  ) -> Result<HttpResponse, crate::Error> {
+  ) -> Result<Arc<HttpResponse>, crate::Error> {
     let req = request(method, uri, headers, body)?;
     let resp = self.inner.handle(req).await?;
-    Ok(HttpResponse::from(resp))
+    HttpResponse::new(resp).await
   }
 }

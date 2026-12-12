@@ -48,13 +48,6 @@ export declare class Bundle {
    * ```
    */
   getData(path: string): Buffer | null
-  /**
-   * Retrieves the checksum of file data by path.
-   *
-   * @param {string} path - File path in the bundle
-   * @returns {number | null} xxHash-32 checksum or null if not found
-   */
-  getDataChecksum(path: string): number | null
 }
 
 /**
@@ -117,6 +110,7 @@ export declare class BundleBuilder {
    * @param {Buffer} data - File contents
    * @param {string} [contentType] - MIME type (auto-detected if not provided)
    * @param {Record<string, string>} [headers] - Optional HTTP headers
+   * @param {Compression} [compression] - How to store the data (defaults to `'lz4'`)
    * @returns {boolean} True if a file was replaced, false if newly added
    *
    * @example
@@ -131,9 +125,12 @@ export declare class BundleBuilder {
    * builder.insertEntry('/style.css', cssBuffer, 'text/css', {
    *   'Cache-Control': 'max-age=3600',
    * });
+   *
+   * // Store media as-is so range requests read only the chunks they cover
+   * builder.insertEntry('/video.mp4', videoBuffer, 'video/mp4', undefined, 'no');
    * ```
    */
-  insertEntry(path: string, data: Buffer, contentType?: string | undefined | null, headers?: Record<string, string> | undefined | null): boolean
+  insertEntry(path: string, data: Buffer, contentType?: string | undefined | null, headers?: Record<string, string> | undefined | null, compression?: Compression | undefined | null): boolean
   /**
    * Removes a file from the bundle.
    *
@@ -163,8 +160,7 @@ export declare class BundleBuilder {
   /**
    * Builds the bundle with all added files.
    *
-   * This consumes the builder's entries and creates a complete bundle with
-   * compressed data.
+   * This creates a complete bundle with each file stored by its own compression.
    *
    * @param {BundleBuilderOptions} [options] - Build options
    * @returns {Bundle} The built bundle
@@ -214,14 +210,6 @@ export declare class BundleDescriptor {
    */
   getData(filepath: string, path: string): Buffer | null
   /**
-   * Read checksum from the bundle.
-   *
-   * @param {string} filepath - File path for the bundle
-   * @param {string} path - Path to the bundle data
-   * @returns {number | null} Checksum for the bundle data or `null` if not found
-   */
-  getDataChecksum(filepath: string, path: string): number | null
-  /**
    * Asynchronously read data from the bundle.
    *
    * @param {string} filepath - File path for the bundle
@@ -229,14 +217,6 @@ export declare class BundleDescriptor {
    * @returns {Promise<Buffer | null>} Data from the bundle or `null` if not found
    */
   asyncGetData(filepath: string, path: string): Promise<Buffer | null>
-  /**
-   * Asynchronously read checksum from the bundle.
-   *
-   * @param {string} filepath - File path for the bundle
-   * @param {string} path - Path to the bundle data
-   * @returns {Promise<number | null>} Checksum for the bundle data or `null` if not found
-   */
-  asyncGetDataChecksum(filepath: string, path: string): Promise<number | null>
 }
 
 /**
@@ -315,7 +295,7 @@ export declare class BundleProtocol {
    * // GET request
    * const response = await protocol.handle('get', 'bundle://app/index.html');
    * if (response.status === 200) {
-   *   console.log(response.body.toString('utf-8'));
+   *   console.log((await response.bytes()).toString('utf-8'));
    * }
    * ```
    *
@@ -333,6 +313,11 @@ export declare class Cancellation {
   constructor()
   cancel(): void
   isCancelled(): boolean
+}
+
+export declare class EntryStream {
+  remaining(): Promise<number>
+  nextPart(): Promise<Buffer | null>
 }
 
 /**
@@ -371,6 +356,35 @@ export declare class Header {
    * @returns {number} Index size in bytes
    */
   indexSize(): number
+}
+
+/**
+ * HTTP response returned by a protocol handler.
+ *
+ * The body comes in `chunk`, and for a body streamed from the bundle file (one larger than the
+ * protocol's stream threshold) in the parts `next()` returns after it. Use `bytes()` to read a
+ * body into memory as a whole.
+ *
+ * @example
+ * ```typescript
+ * const response = await protocol.handle('get', 'bundle://app/video.mp4');
+ * sink.write(response.chunk);
+ * if (!response.done) {
+ *   for (let part = await response.next(); part != null; part = await response.next()) {
+ *     sink.write(part);
+ *   }
+ * }
+ * ```
+ */
+export declare class HttpResponse {
+  /** HTTP status code. */
+  get status(): number
+  /** Response headers. */
+  get headers(): Record<string, string>
+  get chunk(): Buffer
+  get done(): boolean
+  next(): Promise<Buffer | null>
+  bytes(): Promise<Buffer>
 }
 
 /**
@@ -456,7 +470,8 @@ export declare class Integrity {
 export declare class LoadedDescriptor {
   descriptor(): BundleDescriptor
   getData(path: string): Promise<Buffer | null>
-  getDataChecksum(path: string): Promise<number | null>
+  getDataRanges(path: string, ranges: Array<ByteRange>): Promise<Array<Buffer> | null>
+  streamData(path: string, range?: ByteRange | undefined | null, partSize?: number | undefined | null): Promise<EntryStream | null>
 }
 
 /**
@@ -623,6 +638,22 @@ export declare class Updater {
 }
 
 /**
+ * How the bundle protocol sends entry data in response bodies.
+ *
+ * - `auto`: sends a body of up to `streamThreshold` bytes (default: 1 MiB) in memory, and streams
+ *   a larger one from the bundle file in parts of about `partSize` bytes (default: 1 MiB).
+ * - `buffered`: always sends the body in bytes.
+ *
+ * @example
+ * ```typescript
+ * const bodyMode: BodyMode = { type: 'auto', streamThreshold: 4 * 1024 * 1024 };
+ * ```
+ */
+export type BodyMode =
+  | { type: 'auto', streamThreshold?: number, partSize?: number }
+  | { type: 'buffered' }
+
+/**
  * Options for building a bundle.
  *
  * @property {HeaderWriterOptions} [header] - Header generation options
@@ -640,10 +671,12 @@ export interface BundleBuilderOptions {
  *
  * @property {UriBundleResolver} [bundleResolver] - How the bundle name is resolved (default: first hostname segment)
  * @property {UriPathResolver} [pathResolver] - How the file path is resolved (default: 'directory_index')
+ * @property {BodyMode} [bodyMode] - How response bodies are sent (default: `{ type: 'auto' }`)
  */
 export interface BundleProtocolOptions {
   bundleResolver?: UriBundleResolver
   pathResolver?: UriPathResolver
+  bodyMode?: BodyMode
 }
 
 export interface BundleSourceVersion {
@@ -665,6 +698,11 @@ export interface BundleUpdate {
   metadata?: Record<string, string>
 }
 
+export interface ByteRange {
+  start: number
+  end: number
+}
+
 /**
  * Checksum verification for the data section.
  *
@@ -684,6 +722,12 @@ export interface ChecksumReadOptions {
 export interface ChecksumWriteOptions {
   seed?: number
 }
+
+/** How a file's data is stored in the bundle. */
+export type Compression = /** Stored as-is so range requests read only the chunks they cover. Suits media files. */
+'no'|
+/** Compressed with LZ4. */
+'lz4';
 
 /**
  * Computes the integrity of `data` with `algorithm`.
@@ -716,10 +760,10 @@ export interface DataReadOptions {
 
 /** The stable code every error thrown by this binding carries (`WebviewBundleError.code`). */
 export type ErrorCode =  'core.io'|
-'core.compress'|
-'core.decompress'|
-'core.encode'|
-'core.decode'|
+'core.compression_encode'|
+'core.compression_decode'|
+'core.cbor_encode'|
+'core.cbor_decode'|
 'core.http'|
 'core.http_invalid_uri'|
 'core.cancelled'|
@@ -807,28 +851,24 @@ export interface HttpOptions {
   tcpNodelay?: boolean
 }
 
-export interface HttpResponse {
-  status: number
-  headers: Record<string, string>
-  body: Buffer
-}
-
 /**
  * Metadata for a single file in the bundle.
  *
- * Contains information about file location, size, MIME type, and HTTP headers.
+ * Contains information about file location, size, compression, MIME type, and HTTP headers.
  *
- * @property {number} offset - Byte offset in the data section (compressed)
- * @property {number} len - Length of compressed data in bytes
- * @property {boolean} isEmpty - Whether the compressed data is empty
+ * @property {number} offset - Byte offset in the data section
+ * @property {number} len - Length of the stored data in bytes, without the chunk checksums
+ * @property {boolean} isEmpty - Whether the stored data is empty
+ * @property {Compression} compression - How the data is stored
  * @property {string} contentType - MIME type of the file
- * @property {number} contentLength - Original file size before compression
+ * @property {number} contentLength - Original file size, before any compression
  * @property {Record<string, string>} headers - HTTP headers for this file
  */
 export interface IndexEntry {
   offset: number
   len: number
   isEmpty: boolean
+  compression: Compression
   contentType: string
   contentLength: number
   headers: Record<string, string>

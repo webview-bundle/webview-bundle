@@ -1,7 +1,7 @@
 import { assert, assertEquals, assertThrows } from '@std/assert';
 import { fromFileUrl } from '@std/path';
-import { type Routes, webviewBundle } from '@wvb/deno/desktop';
-import { loadLib } from '../mod.ts';
+import { type BundleRoute, type Routes, webviewBundle } from '@wvb/deno/desktop';
+import { BundleBuilder, loadLib, writeBundleToBytes } from '../mod.ts';
 
 // Use the locally-built cdylib + the committed builtin fixture (bundle "app" v1.0.0).
 const ext = Deno.build.os === 'windows' ? 'dll' : Deno.build.os === 'darwin' ? 'dylib' : 'so';
@@ -191,4 +191,58 @@ Deno.test('webviewBundle exposes source + routePaths', () => {
   assertEquals(app.routePaths, ['/']);
   assertEquals(app.remote, null);
   assertEquals(app.updater, null);
+});
+
+const LARGE_LEN = 3_000_000;
+const LARGE = Uint8Array.from({ length: LARGE_LEN }, (_, i) => (i * 31) % 251);
+
+/** An app serving a bundle `large` with the same 3 MB entry stored as-is and lz4-compressed. */
+function makeLargeApp(bodyMode?: BundleRoute['bodyMode']) {
+  const builtinDir = Deno.makeTempDirSync({ prefix: 'wvb-test-large-' });
+  using builder = new BundleBuilder();
+  builder.insertEntry('/large.bin', LARGE, 'application/octet-stream', undefined, 'no');
+  builder.insertEntry('/large.lz4.bin', LARGE, 'application/octet-stream', undefined, 'lz4');
+  using bundle = builder.build();
+  Deno.mkdirSync(`${builtinDir}/large`);
+  Deno.writeFileSync(`${builtinDir}/large/1.0.0.wvb`, writeBundleToBytes(bundle));
+  Deno.writeTextFileSync(
+    `${builtinDir}/manifest.json`,
+    JSON.stringify({
+      manifestVersion: 1,
+      bundles: { large: { versions: { '1.0.0': {} }, currentVersion: '1.0.0' } },
+    })
+  );
+  return webviewBundle({
+    source: { builtinDir, remoteDir: Deno.makeTempDirSync({ prefix: 'wvb-test-' }) },
+    routes: { '/': { bundle: 'large', bodyMode } },
+  });
+}
+
+Deno.test('webviewBundle.fetch streams a large entry in parts', async () => {
+  const app = makeLargeApp({ type: 'auto', partSize: 256 * 1024 });
+  for (const path of ['/large.bin', '/large.lz4.bin']) {
+    const res = await app.fetch(new Request(`http://127.0.0.1${path}`));
+    assertEquals(res.status, 200, path);
+    const parts: Uint8Array[] = [];
+    for await (const part of res.body!) {
+      parts.push(part);
+    }
+    assert(parts.length > 1, path);
+    const body = new Uint8Array(await new Blob(parts as BlobPart[]).arrayBuffer());
+    assertEquals(body, LARGE, path);
+  }
+});
+
+Deno.test('webviewBundle.fetch frees a streamed body the client cancels', async () => {
+  const app = makeLargeApp();
+  const res = await app.fetch(new Request('http://127.0.0.1/large.lz4.bin'));
+  const reader = res.body!.getReader();
+  assert((await reader.read()).value!.length > 0);
+  await reader.cancel();
+});
+
+Deno.test('webviewBundle.fetch sends a large entry whole in the buffered body mode', async () => {
+  const app = makeLargeApp({ type: 'buffered' });
+  const res = await app.fetch(new Request('http://127.0.0.1/large.lz4.bin'));
+  assertEquals(new Uint8Array(await res.arrayBuffer()), LARGE);
 });

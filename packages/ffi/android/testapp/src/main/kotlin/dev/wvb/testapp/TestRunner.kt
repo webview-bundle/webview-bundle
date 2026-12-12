@@ -38,17 +38,6 @@ class TestRunner(private val context: Context) {
             }
         }
 
-        // ── HttpResponse ─────────────────────────────────────────────────
-        test("HttpResponse: init") {
-            val response = HttpResponse(
-                status = 200u,
-                headers = mapOf("Content-Type" to "text/html"),
-                body = byteArrayOf()
-            )
-            check(response.status == 200.toUShort()) { "status mismatch" }
-            check(response.headers["Content-Type"] == "text/html") { "header mismatch" }
-        }
-
         // ── BundleBuilder ────────────────────────────────────────────────
         test("BundleBuilder: build") {
             val builder = BundleBuilder(null)
@@ -136,13 +125,6 @@ class TestRunner(private val context: Context) {
             check(descriptor.getIndexEntry("/index.js") != null)
         }
 
-        test("Bundle: getDataChecksum") {
-            val builder = BundleBuilder(null)
-            builder.insertEntry("/index.js", indexJs, null, null)
-            val bundle = builder.build(null)
-            check(bundle.getDataChecksum("/index.js") != null)
-            check(bundle.getDataChecksum("/not_exists") == null)
-        }
 
         // ── Read/Write ───────────────────────────────────────────────────
         test("Read/Write: bytes roundtrip") {
@@ -187,9 +169,9 @@ class TestRunner(private val context: Context) {
             withSource { source ->
                 val handler = BundleProtocolHandler(source)
                 val response = handler.handle(HttpMethod.GET, "https://app.wvb/index.html", null)
-                check(response.status == 200.toUShort()) { "status=${response.status}" }
-                check(response.body.isNotEmpty()) { "body should not be empty" }
-                check(response.headers.containsKey("content-type")) { "content-type header missing" }
+                check(response.status() == 200.toUShort()) { "status=${response.status()}" }
+                check(response.chunk().isNotEmpty()) { "body should not be empty" }
+                check(response.headers().containsKey("content-type")) { "content-type header missing" }
             }
         }
 
@@ -197,7 +179,7 @@ class TestRunner(private val context: Context) {
             withSource { source ->
                 val handler = BundleProtocolHandler(source)
                 val response = handler.handle(HttpMethod.GET, "https://app.wvb/", null)
-                check(response.status == 200.toUShort()) { "status=${response.status}" }
+                check(response.status() == 200.toUShort()) { "status=${response.status()}" }
             }
         }
 
@@ -205,7 +187,7 @@ class TestRunner(private val context: Context) {
             withSource { source ->
                 val handler = BundleProtocolHandler(source)
                 val response = handler.handle(HttpMethod.GET, "https://app.wvb/not_found.html", null)
-                check(response.status == 404.toUShort()) { "status=${response.status}" }
+                check(response.status() == 404.toUShort()) { "status=${response.status()}" }
             }
         }
 
@@ -213,8 +195,72 @@ class TestRunner(private val context: Context) {
             withSource { source ->
                 val handler = BundleProtocolHandler(source)
                 val response = handler.handle(HttpMethod.HEAD, "https://app.wvb/index.html", null)
-                check(response.status == 200.toUShort()) { "status=${response.status}" }
-                check(response.body.isEmpty()) { "HEAD response body must be empty" }
+                check(response.status() == 200.toUShort()) { "status=${response.status()}" }
+                check(response.chunk().isEmpty()) { "HEAD response body must be empty" }
+            }
+        }
+
+        // ── Range requests on media ──────────────────────────────────────
+        testSuspend("Bundle: media entry is stored without compression") {
+            withMediaSource { source, media ->
+                val descriptor = source.fetchDescriptor("app")
+                val entry = checkNotNull(descriptor.getIndexEntry("/video.mp4")) { "missing /video.mp4" }
+                check(entry.compression == Compression.NO) { "compression=${entry.compression}" }
+                check(entry.len == media.size.toULong()) { "len=${entry.len}" }
+                check(descriptor.getIndexEntry("/video.lz4.mp4")?.compression == Compression.LZ4) {
+                    "/video.lz4.mp4 should be lz4"
+                }
+            }
+        }
+
+        testSuspend("BundleProtocolHandler: single range of media") {
+            withMediaSource { source, media ->
+                val handler = BundleProtocolHandler(source)
+                for (path in listOf("/video.mp4", "/video.lz4.mp4")) {
+                    val response = handler.handle(
+                        HttpMethod.GET, "https://app.wvb$path", mapOf("range" to "bytes=2000000-2000099"),
+                    )
+                    check(response.status() == 206.toUShort()) { "$path status=${response.status()}" }
+                    check(response.headers()["content-range"] == "bytes 2000000-2000099/${media.size}") {
+                        "$path content-range=${response.headers()["content-range"]}"
+                    }
+                    check(response.chunk().contentEquals(media.copyOfRange(2_000_000, 2_000_100))) { "$path body mismatch" }
+                }
+            }
+        }
+
+        testSuspend("BundleProtocolHandler: suffix and open-ended ranges of media") {
+            withMediaSource { source, media ->
+                val handler = BundleProtocolHandler(source)
+                val suffix = handler.handle(HttpMethod.GET, "https://app.wvb/video.mp4", mapOf("range" to "bytes=-100"))
+                check(suffix.status() == 206.toUShort()) { "suffix status=${suffix.status()}" }
+                check(suffix.chunk().contentEquals(media.copyOfRange(media.size - 100, media.size))) { "suffix body mismatch" }
+                val open = handler.handle(HttpMethod.GET, "https://app.wvb/video.mp4", mapOf("range" to "bytes=0-"))
+                check(open.status() == 206.toUShort()) { "open status=${open.status()}" }
+                // An open-ended range is answered with the whole entry, streamed as it is over 1 MiB.
+                check(!open.isDone()) { "open should be streamed" }
+                val whole = open.bytes()
+                check(whole.contentEquals(media)) { "open body length=${whole.size}" }
+            }
+        }
+
+        testSuspend("BundleProtocolHandler: multi range and 416 of media") {
+            withMediaSource { source, media ->
+                val handler = BundleProtocolHandler(source)
+                val multi = handler.handle(
+                    HttpMethod.GET, "https://app.wvb/video.mp4", mapOf("range" to "bytes=0-9,2999990-2999999"),
+                )
+                check(multi.status() == 206.toUShort()) { "multi status=${multi.status()}" }
+                check(multi.headers()["content-type"]?.startsWith("multipart/byteranges") == true) { "not multipart" }
+                for ((start, end) in listOf(0 to 9, 2_999_990 to 2_999_999)) {
+                    val part = "content-range: bytes $start-$end/${media.size}\r\n\r\n".toByteArray() +
+                        media.copyOfRange(start, end + 1)
+                    check(indexOf(multi.chunk(), part) >= 0) { "missing part $start-$end" }
+                }
+                val unsatisfiable = handler.handle(
+                    HttpMethod.GET, "https://app.wvb/video.mp4", mapOf("range" to "bytes=${media.size}-"),
+                )
+                check(unsatisfiable.status() == 416.toUShort()) { "416 status=${unsatisfiable.status()}" }
             }
         }
 
@@ -222,9 +268,9 @@ class TestRunner(private val context: Context) {
             withSource { source ->
                 val options = BundleProtocolOptions(pathResolver = PathResolver.EXACT)
                 val handler = BundleProtocolHandler(source, options)
-                check(handler.handle(HttpMethod.GET, "https://app.wvb/index.html", null).status == 200.toUShort())
+                check(handler.handle(HttpMethod.GET, "https://app.wvb/index.html", null).status() == 200.toUShort())
                 val response = handler.handle(HttpMethod.GET, "https://app.wvb/", null)
-                check(response.status == 404.toUShort()) { "status=${response.status}" }
+                check(response.status() == 404.toUShort()) { "status=${response.status()}" }
             }
         }
 
@@ -237,7 +283,7 @@ class TestRunner(private val context: Context) {
                     ),
                 )
                 val handler = BundleProtocolHandler(source, options)
-                check(handler.handle(HttpMethod.GET, "https://app.wvb/index.html", null).status == 200.toUShort())
+                check(handler.handle(HttpMethod.GET, "https://app.wvb/index.html", null).status() == 200.toUShort())
                 // Recorded outside the catch, which would swallow an `error(...)` raised inside it.
                 var rejected = false
                 try {
@@ -264,7 +310,7 @@ class TestRunner(private val context: Context) {
                     null,
                     """{"hello":"world"}""".toByteArray(),
                 )
-                check(response.status == 405.toUShort()) { "status=${response.status}" }
+                check(response.status() == 405.toUShort()) { "status=${response.status()}" }
             }
         }
 
@@ -317,6 +363,45 @@ class TestRunner(private val context: Context) {
             }
         }
         return remoteDir
+    }
+
+    /** A source whose `app` bundle holds the same 3 MB media stored as-is and lz4-compressed. */
+    private suspend fun withMediaSource(block: suspend (Source, ByteArray) -> Unit) {
+        val root = File(context.cacheDir, "wvb-media-${System.nanoTime()}")
+        val remoteDir = File(root, "remote")
+        val appDir = File(remoteDir, "app").apply { mkdirs() }
+        val builtinDir = File(root, "builtin").apply { mkdirs() }
+        try {
+            File(remoteDir, "manifest.json").writeText(
+                """{"manifestVersion":1,"bundles":{"app":{"versions":{"1.0.0":{}},"currentVersion":"1.0.0"}}}""",
+            )
+            val media = ByteArray(3_000_000) { ((it * 31) % 251).toByte() }
+            val builder = BundleBuilder(null)
+            builder.insertEntry("/video.mp4", media, "video/mp4", null, Compression.NO)
+            builder.insertEntry("/video.lz4.mp4", media, "video/mp4", null, Compression.LZ4)
+            File(appDir, "1.0.0.wvb").writeBytes(writeBundleToBytes(builder.build(null)))
+            val source = Source(
+                SourceConfig(
+                    builtinDir = builtinDir.absolutePath,
+                    remoteDir = remoteDir.absolutePath,
+                    builtinManifestFilepath = null,
+                    remoteManifestFilepath = null,
+                )
+            )
+            block(source, media)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    private fun indexOf(haystack: ByteArray, needle: ByteArray): Int {
+        outer@ for (i in 0..haystack.size - needle.size) {
+            for (j in needle.indices) {
+                if (haystack[i + j] != needle[j]) continue@outer
+            }
+            return i
+        }
+        return -1
     }
 
     private suspend fun withSource(block: suspend (Source) -> Unit) {

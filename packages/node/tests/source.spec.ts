@@ -81,8 +81,71 @@ describe('source', () => {
 
     expect(await loaded.getData('/index.html')).toEqual(Buffer.from('<h1>v1</h1>', 'utf8'));
     expect(await loaded.getData('/missing')).toBeNull();
-    expect(typeof (await loaded.getDataChecksum('/index.html'))).toBe('number');
-    expect(await loaded.getDataChecksum('/missing')).toBeNull();
+  });
+
+  it('reads byte ranges of an entry', async () => {
+    const source = makeSource();
+    await install(source, '1.0.0', '0123456789');
+    const loaded = await source.load('app');
+
+    expect(
+      await loaded.getDataRanges('/index.html', [
+        { start: 0, end: 2 },
+        { start: 5, end: 9 },
+      ])
+    ).toEqual([Buffer.from('012', 'utf8'), Buffer.from('56789', 'utf8')]);
+    expect(await loaded.getDataRanges('/missing', [{ start: 0, end: 0 }])).toBeNull();
+
+    for (const range of [
+      { start: 0, end: 10 },
+      { start: -1, end: 5 },
+    ]) {
+      const error = await loaded.getDataRanges('/index.html', [range]).catch(e => e);
+      expect(errorCode(error)).toBe<ErrorCode>('core.io');
+    }
+  });
+
+  it('streams an entry in parts', async () => {
+    const source = makeSource();
+    const html = `${'a'.repeat(64 * 1024)}bcd`;
+    await install(source, '1.0.0', html);
+    const loaded = await source.load('app');
+
+    const whole = await loaded.streamData('/index.html');
+    expect(await whole?.nextPart()).toEqual(Buffer.from(html, 'utf8'));
+    expect(await whole?.nextPart()).toBeNull();
+
+    const range = { start: 64 * 1024 - 1, end: 64 * 1024 + 1 };
+    const stream = await loaded.streamData('/index.html', range, 1);
+    expect(await stream?.remaining()).toBe(3);
+    expect(await stream?.nextPart()).toEqual(Buffer.from('a', 'utf8'));
+    expect(await stream?.remaining()).toBe(2);
+    expect(await stream?.nextPart()).toEqual(Buffer.from('bc', 'utf8'));
+    expect(await stream?.nextPart()).toBeNull();
+
+    expect(await loaded.streamData('/missing')).toBeNull();
+  });
+
+  it('ends a stream at a corrupted chunk', async () => {
+    const source = makeSource();
+    await install(source, '1.0.0', 'a'.repeat(3 * 64 * 1024));
+    const loaded = await source.load('app');
+    const descriptor = loaded.descriptor();
+    const entry = descriptor.index().getEntry('/index.html');
+    const filepath = await source.resolveFilepath('app');
+    const data = await fs.readFile(filepath);
+    const chunkLen = (entry?.len ?? 0) / 3;
+    const secondChunk =
+      Number(descriptor.header().indexEndOffset()) + (entry?.offset ?? 0) + chunkLen + 4;
+    data.writeUInt8(data.readUInt8(secondChunk) ^ 0xff, secondChunk);
+    await fs.writeFile(filepath, data);
+
+    const stream = await loaded.streamData('/index.html', undefined, 1);
+    expect((await stream?.nextPart())?.length).toBe(64 * 1024);
+    const error = await stream?.nextPart().catch(e => e);
+    expect(errorCode(error)).toBe<ErrorCode>('core.checksum_mismatch');
+    expect(await stream?.nextPart()).toBeNull();
+    expect(await stream?.remaining()).toBe(0);
   });
 
   it('caches descriptors and unload evicts the cache entry', async () => {

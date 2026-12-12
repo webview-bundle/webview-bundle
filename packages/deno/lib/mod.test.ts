@@ -31,7 +31,7 @@ Deno.test('BundleProtocol serves the builtin bundle index via directory-index', 
   const res = await protocol.handle('get', 'bundle://app/');
   assertEquals(res.status, 200);
   assertEquals(res.headers['content-type'], 'text/html');
-  assert(new TextDecoder().decode(res.body).includes('Pagination with SSG'));
+  assert(new TextDecoder().decode(await res.bytes()).includes('Pagination with SSG'));
 });
 
 Deno.test('BundleProtocol serves a nested path and reports content-type', async () => {
@@ -47,8 +47,87 @@ Deno.test('BundleProtocol honors HTTP Range with 206', async () => {
   using protocol = new BundleProtocol(source);
   const res = await protocol.handle('get', 'bundle://app/build.png', { Range: 'bytes=0-99' });
   assertEquals(res.status, 206);
-  assertEquals(res.body.length, 100);
+  assertEquals((await res.bytes()).length, 100);
   assert(res.headers['content-range']?.startsWith('bytes 0-99/'));
+});
+
+const MEDIA_LEN = 3_000_000;
+const MEDIA = Uint8Array.from({ length: MEDIA_LEN }, (_, i) => (i * 31) % 251);
+
+/**
+ * A builtin dir whose `media` bundle holds the same 3 MB media stored as-is (`/video.mp4`) and
+ * lz4-compressed (`/video.lz4.mp4`).
+ */
+function mediaBuiltinDir(): { path: string } & Disposable {
+  const dir = tempDir('wvb-deno-media-');
+  using builder = new BundleBuilder();
+  builder.insertEntry('/video.mp4', MEDIA, 'video/mp4', undefined, 'no');
+  builder.insertEntry('/video.lz4.mp4', MEDIA, 'video/mp4', undefined, 'lz4');
+  using bundle = builder.build();
+  Deno.mkdirSync(`${dir.path}/media`);
+  Deno.writeFileSync(`${dir.path}/media/1.0.0.wvb`, writeBundleToBytes(bundle));
+  Deno.writeTextFileSync(
+    `${dir.path}/manifest.json`,
+    JSON.stringify({
+      manifestVersion: 1,
+      bundles: { media: { versions: { '1.0.0': {} }, currentVersion: '1.0.0' } },
+    })
+  );
+  return dir;
+}
+
+Deno.test('BundleProtocol serves a single range of a media entry', async () => {
+  using dir = mediaBuiltinDir();
+  using source = testSource(undefined, { builtinDir: dir.path });
+  using protocol = new BundleProtocol(source);
+  for (const path of ['/video.mp4', '/video.lz4.mp4']) {
+    const res = await protocol.handle('get', `bundle://media${path}`, {
+      Range: 'bytes=2000000-2000099',
+    });
+    assertEquals(res.status, 206, path);
+    assertEquals(res.headers['content-range'], `bytes 2000000-2000099/${MEDIA_LEN}`);
+    assertEquals(await res.bytes(), MEDIA.subarray(2_000_000, 2_000_100));
+  }
+});
+
+Deno.test('BundleProtocol serves suffix, open-ended and multiple ranges of a media entry', async () => {
+  using dir = mediaBuiltinDir();
+  using source = testSource(undefined, { builtinDir: dir.path });
+  using protocol = new BundleProtocol(source);
+
+  const suffix = await protocol.handle('get', 'bundle://media/video.mp4', { Range: 'bytes=-100' });
+  assertEquals(suffix.status, 206);
+  assertEquals(await suffix.bytes(), MEDIA.subarray(MEDIA_LEN - 100));
+
+  // An open-ended range is streamed to the end, and capped to the maximum part size when bodies are
+  // buffered.
+  const open = await protocol.handle('get', 'bundle://media/video.mp4', { Range: 'bytes=0-' });
+  assertEquals(open.status, 206);
+  assertEquals(open.headers['content-range'], `bytes 0-${MEDIA_LEN - 1}/${MEDIA_LEN}`);
+  assert((await open.bytes()).every((b, i) => b === MEDIA[i]));
+  using buffered = new BundleProtocol(source, { bodyMode: { type: 'buffered' } });
+  const capped = await buffered.handle('get', 'bundle://media/video.mp4', { Range: 'bytes=0-' });
+  assertEquals(capped.status, 206);
+  assert(capped.chunk.length === 1000 * 1024 && capped.chunk.every((b, i) => b === MEDIA[i]));
+
+  const multi = await protocol.handle('get', 'bundle://media/video.mp4', {
+    Range: 'bytes=0-9,2999990-2999999',
+  });
+  assertEquals(multi.status, 206);
+  assert(multi.headers['content-type']?.startsWith('multipart/byteranges; boundary='));
+  const body = new TextDecoder('latin1').decode(await multi.bytes());
+  for (const [start, end] of [
+    [0, 9],
+    [2_999_990, 2_999_999],
+  ]) {
+    const part = new TextDecoder('latin1').decode(MEDIA.subarray(start, end + 1));
+    assert(body.includes(`content-range: bytes ${start}-${end}/${MEDIA_LEN}\r\n\r\n${part}`));
+  }
+
+  const unsatisfiable = await protocol.handle('get', 'bundle://media/video.mp4', {
+    Range: `bytes=${MEDIA_LEN}-`,
+  });
+  assertEquals(unsatisfiable.status, 416);
 });
 
 Deno.test('BundleProtocol returns 404 for a missing path and 405 for POST', async () => {
@@ -58,19 +137,92 @@ Deno.test('BundleProtocol returns 404 for a missing path and 405 for POST', asyn
   assertEquals((await protocol.handle('post', 'bundle://app/')).status, 405);
 });
 
+Deno.test('BundleProtocol streams a body larger than the threshold in parts', async () => {
+  using dir = mediaBuiltinDir();
+  using source = testSource(undefined, { builtinDir: dir.path });
+  using protocol = new BundleProtocol(source, {
+    bodyMode: { type: 'auto', partSize: 256 * 1024 },
+  });
+  for (const path of ['/video.mp4', '/video.lz4.mp4']) {
+    const res = await protocol.handle('get', `bundle://media${path}`);
+    assertEquals(res.status, 200, path);
+    assertEquals(res.done, false, path);
+    const parts = [res.chunk];
+    for (let part = await res.next(); part != null; part = await res.next()) {
+      parts.push(part);
+    }
+    assert(
+      parts.every(part => part.length <= 256 * 1024),
+      path
+    );
+    assertEquals(parts.length, Math.ceil(MEDIA_LEN / (256 * 1024)), path);
+    const body = new Uint8Array(MEDIA_LEN);
+    let at = 0;
+    for (const part of parts) {
+      body.set(part, at);
+      at += part.length;
+    }
+    assertEquals(at, MEDIA_LEN, path);
+    assertEquals(body, MEDIA, path);
+    assertEquals(await res.next(), null, path);
+  }
+});
+
+Deno.test('HttpResponse.bytes reads a streamed body as a whole', async () => {
+  using dir = mediaBuiltinDir();
+  using source = testSource(undefined, { builtinDir: dir.path });
+  using protocol = new BundleProtocol(source);
+  const res = await protocol.handle('get', 'bundle://media/video.lz4.mp4');
+  assertEquals(res.done, false);
+  assertEquals(await res.bytes(), MEDIA);
+});
+
+Deno.test('HttpResponse.close ends a streamed body without reading it', async () => {
+  using dir = mediaBuiltinDir();
+  using source = testSource(undefined, { builtinDir: dir.path });
+  using protocol = new BundleProtocol(source);
+  const res = await protocol.handle('get', 'bundle://media/video.mp4');
+  assertEquals(res.done, false);
+  res.close();
+  res.close();
+  assertEquals(await res.next(), null);
+});
+
+Deno.test('BundleProtocol sends the whole body in the buffered body mode', async () => {
+  using dir = mediaBuiltinDir();
+  using source = testSource(undefined, { builtinDir: dir.path });
+  using protocol = new BundleProtocol(source, { bodyMode: { type: 'buffered' } });
+  const res = await protocol.handle('get', 'bundle://media/video.lz4.mp4');
+  assertEquals(res.done, true);
+  assertEquals(res.chunk, MEDIA);
+  assertEquals(await res.next(), null);
+});
+
+Deno.test('BundleProtocol rejects an unknown body mode', () => {
+  using source = testSource();
+  assertThrows(
+    () =>
+      new BundleProtocol(source, {
+        bodyMode: { type: 'nope' },
+      } as unknown as BundleProtocolOptions),
+    WebviewBundleError,
+    'invalid bundle protocol options'
+  );
+});
+
 // The adapter each host writes over the binding's `HttpResponse` (see `@wvb/deno/desktop`).
-function toResponse(res: HttpResponse): Response {
+async function toResponse(res: HttpResponse): Promise<Response> {
   const headers = new Headers();
   for (const [name, value] of Object.entries(res.headers)) {
     headers.set(name, value);
   }
-  return new Response(res.body, { status: res.status, headers });
+  return new Response(await res.bytes(), { status: res.status, headers });
 }
 
 Deno.test('an HttpResponse carries the status, headers and body of a web Response', async () => {
   using source = testSource();
   using protocol = new BundleProtocol(source);
-  const res = toResponse(await protocol.handle('get', 'bundle://app/index.html'));
+  const res = await toResponse(await protocol.handle('get', 'bundle://app/index.html'));
   assertEquals(res.status, 200);
   assertEquals(res.headers.get('content-type'), 'text/html');
   assert((await res.text()).includes('Pagination with SSG'));
@@ -360,8 +512,6 @@ Deno.test('BundleBuilder builds a bundle and round-trips through bytes', () => {
   using bundle = builder.build();
   assertEquals(bundle.getData('/index.html'), html);
   assertEquals(bundle.getData('/missing'), null);
-  assertEquals(bundle.getDataChecksum('/missing'), null);
-  assert(typeof bundle.getDataChecksum('/index.html') === 'number');
 
   const header = bundle.header();
   assertEquals(header.version, 'v1');
@@ -374,6 +524,21 @@ Deno.test('BundleBuilder builds a bundle and round-trips through bytes', () => {
   const bytes = writeBundleToBytes(bundle);
   using reparsed = readBundleFromBytes(bytes);
   assertEquals(reparsed.getData('/index.html'), html);
+});
+
+Deno.test('BundleBuilder stores entries with the given compression', () => {
+  using builder = new BundleBuilder();
+  const js = new TextEncoder().encode('console.log(1)');
+  const video = new Uint8Array(1024).fill(7);
+  builder.insertEntry('/app.js', js);
+  builder.insertEntry('/video.mp4', video, 'video/mp4', undefined, 'no');
+  using bundle = builder.build();
+  const index = bundle.index();
+
+  assertEquals(index['/app.js'].compression, 'lz4');
+  assertEquals(index['/video.mp4'].compression, 'no');
+  assertEquals(index['/video.mp4'].len, video.byteLength);
+  assertEquals(bundle.getData('/video.mp4'), video);
 });
 
 Deno.test('writeBundle and readBundle round-trip through a file', async () => {
@@ -413,4 +578,86 @@ Deno.test('Source fetches the builtin bundle and reads it via descriptors', asyn
   assertEquals(loaded.header().version, 'v1');
   // The descriptor is cached now, so unload reports it removed one.
   assertEquals(source.unload('app'), true);
+});
+
+Deno.test('LoadedDescriptor reads byte ranges of an entry', async () => {
+  using source = testSource();
+  using loaded = await source.load('app');
+  const data = await loaded.getData('/build.png');
+  assert(data != null, 'the entry has data');
+
+  const ranges = [
+    { start: 0, end: 9 },
+    { start: 70_000, end: 140_000 },
+  ];
+  assertEquals(await loaded.getDataRanges('/build.png', ranges), [
+    data.slice(0, 10),
+    data.slice(70_000, 140_001),
+  ]);
+  assertEquals(await loaded.getDataRanges('/nope', ranges), null);
+
+  const outOfBounds = await assertRejects(
+    () => loaded.getDataRanges('/build.png', [{ start: 0, end: data.length }]),
+    WebviewBundleError
+  );
+  assertEquals(outOfBounds.code, 'core.io');
+  const negative = await assertRejects(
+    () => loaded.getDataRanges('/build.png', [{ start: -1, end: 0 }]),
+    WebviewBundleError
+  );
+  assertEquals(negative.code, 'invalid_request');
+});
+
+Deno.test('LoadedDescriptor streams an entry in parts', async () => {
+  using source = testSource();
+  using loaded = await source.load('app');
+  const data = await loaded.getData('/build.png');
+  assert(data != null, 'the entry has data');
+
+  using whole = await loaded.streamData('/build.png');
+  assertEquals(await whole?.nextPart(), data);
+  assertEquals(await whole?.nextPart(), null);
+
+  const chunkSize = 64 * 1024;
+  using stream = await loaded.streamData(
+    '/build.png',
+    { start: chunkSize - 1, end: chunkSize + 1 },
+    1
+  );
+  assertEquals(await stream?.remaining(), 3);
+  assertEquals(await stream?.nextPart(), data.slice(chunkSize - 1, chunkSize));
+  assertEquals(await stream?.remaining(), 2);
+  assertEquals(await stream?.nextPart(), data.slice(chunkSize, chunkSize + 2));
+  assertEquals(await stream?.nextPart(), null);
+
+  assertEquals(await loaded.streamData('/nope'), null);
+});
+
+Deno.test('EntryStream ends at a corrupted chunk', async () => {
+  const chunkSize = 64 * 1024;
+  using dir = tempDir('wvb-deno-corrupted-');
+  using builder = new BundleBuilder();
+  builder.insertEntry('/video.mp4', new Uint8Array(chunkSize * 3), 'video/mp4', undefined, 'no');
+  using bundle = builder.build();
+  const bytes = writeBundleToBytes(bundle);
+  bytes[bundle.header().indexEndOffset + chunkSize + 4] ^= 0xff;
+  Deno.mkdirSync(`${dir.path}/media`);
+  Deno.writeFileSync(`${dir.path}/media/1.0.0.wvb`, bytes);
+  Deno.writeTextFileSync(
+    `${dir.path}/manifest.json`,
+    JSON.stringify({
+      manifestVersion: 1,
+      bundles: { media: { versions: { '1.0.0': {} }, currentVersion: '1.0.0' } },
+    })
+  );
+
+  using source = testSource(undefined, { builtinDir: dir.path });
+  using loaded = await source.load('media');
+  using stream = await loaded.streamData('/video.mp4', undefined, 1);
+  assert(stream != null, 'the entry exists');
+  assertEquals((await stream.nextPart())?.length, chunkSize);
+  const error = await assertRejects(() => stream.nextPart(), WebviewBundleError);
+  assertEquals(error.code, 'core.checksum_mismatch');
+  assertEquals(await stream.nextPart(), null);
+  assertEquals(await stream.remaining(), 0);
 });

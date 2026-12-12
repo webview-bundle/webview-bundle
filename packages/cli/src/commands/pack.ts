@@ -1,7 +1,8 @@
 import type { HeadersConfig } from '@wvb/config';
+import type { Compression } from '@wvb/node';
 import { Command, Option } from 'clipanion';
 import { isNotNil } from 'es-toolkit';
-import { isBoolean } from 'typanion';
+import { isBoolean, makeValidator } from 'typanion';
 import { pack } from '../api/pack.js';
 import { resolveConfig, resolveOutFile } from '../config.js';
 import { BaseCommand } from './base.js';
@@ -15,7 +16,8 @@ export class PackCommand extends BaseCommand {
       ['A basic usage', '$0 pack ./dist'],
       ['Specify outfile path', '$0 pack ./dist --outfile ./out/app.wvb'],
       ['Ignore files with patterns', `$0 pack ./dist --ignore='*.txt' --ignore='node_modules/**'`],
-      ['Set headers for files', `$0 pack ./dist --header='*.html' 'cache-control' 'max-age=3600'`],
+      ['Set headers for files', `$0 pack ./dist --header '*.html' 'cache-control' 'max-age=3600'`],
+      ['Set compression options', `$0 pack ./dist --compression '*.mp4' 'no'`],
     ],
   });
 
@@ -32,6 +34,14 @@ If extension is not set, will automatically append ".wvb" extension.`,
     description: `Headers to set for each file.
 For example, \`--header '*.html' 'cache-control' 'max-age=3600'\` will set \`cache-control: max-age=3600\` for all files with extension \`.html\`.`,
     arity: 3,
+  });
+  readonly compression = Option.Array('--compression', {
+    description: `Compression options for each file.
+By default, every file is compressed with lz4. Use this option to override the default.
+For example \`--compression '*.mp4' 'no'\` will pack '*.mp4' file with no compression.
+[Default: lz4]`,
+    arity: 2,
+    validator: validateCompressionConfig,
   });
   readonly write = Option.String('--write', true, {
     tolerateBoolean: true,
@@ -72,8 +82,9 @@ Set this to \`false\` (or pass "--no-write") just for simulating operation.
       ignores: [this.ignores, config.pack?.ignore].filter(isNotNil),
       headers: [
         config.pack?.headers,
-        this.headers != null ? this.intoHeaderConfig(this.headers) : undefined,
+        this.headers != null ? this.#intoHeaderConfig(this.headers) : undefined,
       ].filter(isNotNil),
+      compression: [config.pack?.compression, this.compression].filter(isNotNil),
       write: this.write,
       overwrite,
       cwd: config.root,
@@ -82,7 +93,7 @@ Set this to \`false\` (or pass "--no-write") just for simulating operation.
     });
   }
 
-  private intoHeaderConfig(headers: [string, string, string][]): HeadersConfig {
+  #intoHeaderConfig(headers: [string, string, string][]): HeadersConfig {
     const config: Record<string, [string, string][]> = {};
     for (const [pattern, key, value] of headers) {
       if (config[pattern] == null) {
@@ -93,4 +104,26 @@ Set this to \`false\` (or pass "--no-write") just for simulating operation.
     }
     return config;
   }
+}
+
+const validateCompressionConfig = makeValidator<unknown, Array<[string, Compression]>>({
+  test: (value, state): value is Array<[string, Compression]> => {
+    for (const entry of value as [string, string][]) {
+      if (!isCompression(entry[1])) {
+        const prefix = state?.p ?? '.';
+        state?.errors?.push(`${prefix}: Expected a valid compression (got ${entry[1]})`);
+        return false;
+      }
+    }
+    return true;
+  },
+});
+
+const COMPRESSIONS = {
+  no: true,
+  lz4: true,
+} as const satisfies Record<Compression, true>;
+
+function isCompression(val: unknown): val is Compression {
+  return typeof val === 'string' && Object.hasOwn(COMPRESSIONS, val);
 }

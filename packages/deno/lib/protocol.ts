@@ -29,11 +29,26 @@ export type UriBundleResolver =
  * Entries are served with the read options the {@link Source} was configured with; to change
  * data-checksum verification, set `options.dataRead` on the source.
  */
+/**
+ * How the bundle protocol sends entry data in response bodies.
+ *
+ * - `auto`: sends a body of up to `streamThreshold` bytes (default: 1 MiB) in memory, and streams a
+ *   larger one from the bundle file in parts of about `partSize` bytes (default: 1 MiB).
+ * - `buffered`: always sends the body in bytes.
+ *
+ * Hand-written rather than generated, like {@link UriBundleResolver}.
+ */
+export type BodyMode =
+  | { type: 'auto'; streamThreshold?: number; partSize?: number }
+  | { type: 'buffered' };
+
 export interface BundleProtocolOptions {
   /** Default: the first hostname segment. */
   bundleResolver?: UriBundleResolver;
   /** Default: `'directory_index'`. */
   pathResolver?: UriPathResolver;
+  /** How response bodies are sent (default: `{ type: 'auto' }`). */
+  bodyMode?: BodyMode;
 }
 
 async function handleProtocol(

@@ -29,10 +29,10 @@ impl From<wvb::ErrorCode> for ErrorCode {
   fn from(code: wvb::ErrorCode) -> Self {
     match code {
       wvb::ErrorCode::Io => Self::CoreIo,
-      wvb::ErrorCode::Compress => Self::CoreCompress,
-      wvb::ErrorCode::Decompress => Self::CoreDecompress,
-      wvb::ErrorCode::Encode => Self::CoreEncode,
-      wvb::ErrorCode::Decode => Self::CoreDecode,
+      wvb::ErrorCode::CompressionEncode => Self::CoreCompressionEncode,
+      wvb::ErrorCode::CompressionDecode => Self::CoreCompressionDecode,
+      wvb::ErrorCode::CborEncode => Self::CoreCborEncode,
+      wvb::ErrorCode::CborDecode => Self::CoreCborDecode,
       wvb::ErrorCode::Http => Self::CoreHttp,
       wvb::ErrorCode::HttpInvalidUri => Self::CoreHttpInvalidUri,
       wvb::ErrorCode::Cancelled => Self::CoreCancelled,

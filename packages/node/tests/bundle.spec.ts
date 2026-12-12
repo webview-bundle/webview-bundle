@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { BundleBuilder, readBundle, writeBundle } from '../dist/index.js';
+import { BundleBuilder, readBundle, writeBundle, writeBundleIntoBuffer } from '../dist/index.js';
 
 const DEFAULT_VERSION = 'v1';
 
@@ -46,11 +46,12 @@ describe('builder', () => {
 
   // The seed is part of the checksum, so it must reach the writer rather than be dropped.
   it('the data checksum seed reaches the written entry', () => {
+    // The written bytes differ only by the chunk checksums of the entry.
     const checksumWithSeed = (seed?: number) => {
       const builder = new BundleBuilder('v1');
       builder.insertEntry('/index.js', INDEX_JS_BUF);
       const options = seed == null ? undefined : { dataChecksum: { seed } };
-      return builder.build(options).getDataChecksum('/index.js');
+      return writeBundleIntoBuffer(builder.build(options)).toString('hex');
     };
 
     expect(checksumWithSeed(3)).toBe(checksumWithSeed(3));
@@ -97,6 +98,22 @@ describe('bundle', () => {
     expect(entry?.headers).toEqual({
       foo: 'bar',
     });
+  });
+
+  it('stores entries with the given compression', () => {
+    const video = Buffer.alloc(1024, 7);
+    const builder = new BundleBuilder();
+    builder.insertEntry('/index.js', INDEX_JS_BUF);
+    builder.insertEntry('/video.mp4', video, 'video/mp4', undefined, 'no');
+    const bundle = builder.build();
+    const index = bundle.descriptor().index();
+
+    expect(index.getEntry('/index.js')?.compression).toEqual('lz4');
+    const entry = index.getEntry('/video.mp4');
+    expect(entry?.compression).toEqual('no');
+    expect(entry?.len).toEqual(video.byteLength);
+    expect(entry?.contentLength).toEqual(video.byteLength);
+    expect(bundle.getData('/video.mp4')).toEqual(video);
   });
 });
 

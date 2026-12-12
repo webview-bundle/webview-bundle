@@ -423,7 +423,9 @@ impl ProtocolConfig {
   ) -> Arc<dyn wvb::protocol::Protocol> {
     match self {
       Self::Bundle(config) => {
-        let mut p = wvb::protocol::BundleProtocol::new(source.clone());
+        // A Tauri response takes its body as one buffer, so bodies are never streamed.
+        let mut p = wvb::protocol::BundleProtocol::new(source.clone())
+          .set_body_mode(wvb::protocol::BodyMode::Buffered);
         if let Some(resolver) = &config.bundle_resolver {
           p = p.set_bundle_resolver(resolver.clone());
         }

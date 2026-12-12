@@ -6,15 +6,6 @@ import Darwin
 private let indexHtmlData = Data("<!DOCTYPE html>".utf8)
 private let indexJsData = Data("console.log('hello')".utf8)
 
-// ── HttpResponse ──────────────────────────────────────────────────────────────
-
-@Test func init_http_response() {
-    let response = HttpResponse(status: 200, headers: ["Content-Type": "text/html"], body: Data())
-    #expect(response.status == 200)
-    #expect(response.headers["Content-Type"] == "text/html")
-    #expect(response.body.isEmpty)
-}
-
 // ── BundleBuilder ─────────────────────────────────────────────────────────────
 
 @Test func build_bundle() throws {
@@ -119,15 +110,6 @@ private let indexJsData = Data("console.log('hello')".utf8)
     #expect(!descriptor.containsPath(path: "/not_exists"))
     #expect(descriptor.getIndexEntry(path: "/index.js") != nil)
     #expect(descriptor.getIndexEntry(path: "/not_exists") == nil)
-}
-
-@Test func bundle_get_data_checksum() throws {
-    let builder = BundleBuilder(version: nil)
-    _ = try builder.insertEntry(path: "/index.js", data: indexJsData, contentType: nil, headers: nil)
-    let bundle = try builder.build(options: nil)
-
-    #expect(try bundle.getDataChecksum(path: "/index.js") != nil)
-    #expect(try bundle.getDataChecksum(path: "/not_exists") == nil)
 }
 
 // ── Read/Write ────────────────────────────────────────────────────────────────

@@ -1,5 +1,6 @@
 import { Buffer } from 'node:buffer';
 import type {
+  BodyMode,
   BundleProtocolOptions,
   HttpMethod,
   HttpResponse,
@@ -13,6 +14,7 @@ import { wvbNode } from './native.js';
 import { makeError, uploadDataBody } from './utils.js';
 
 export type {
+  BodyMode,
   BundleProtocolOptions,
   HostnameSegment,
   UriBundleResolver,
@@ -204,17 +206,23 @@ export interface BundleProtocolConfig extends ProtocolOptions, BundleProtocolOpt
    * i.e. `/about` -> `/about/index.html`).
    */
   pathResolver?: UriPathResolver;
+  /**
+   * How response bodies are sent (default: `{ type: 'auto' }`, which streams a body larger than
+   * 1 MiB from the bundle file instead of reading it into memory).
+   */
+  bodyMode?: BodyMode;
 }
 
 /** Creates a protocol that serves files from the configured bundle source. */
 export function bundleProtocol(scheme: string, config: BundleProtocolConfig = {}): Protocol {
-  const { bundleResolver, pathResolver, ...options } = config;
+  const { bundleResolver, pathResolver, bodyMode, ...options } = config;
   const protocol: Protocol = {
     scheme,
     handler: ({ source }) => {
       const bundle = new wvbNode.BundleProtocol(source, {
         bundleResolver,
         pathResolver,
+        bodyMode,
       });
       return {
         handle: async req => {
@@ -241,10 +249,32 @@ function normalizeHeaders(headers: Headers): Record<string, string> {
 const NULL_BODY_STATUS: ReadonlySet<number> = new Set([101, 103, 204, 205, 304]);
 
 function makeResponse(resp: HttpResponse): Response {
-  const { status, headers: respHeaders, body } = resp;
+  const { status } = resp;
   const headers = new Headers();
-  for (const [key, value] of Object.entries(respHeaders)) {
+  for (const [key, value] of Object.entries(resp.headers)) {
     headers.set(key, value);
   }
-  return new Response(NULL_BODY_STATUS.has(status) ? null : (body as any), { status, headers });
+  if (NULL_BODY_STATUS.has(status)) {
+    return new Response(null, { status, headers });
+  }
+  const chunk = resp.chunk;
+  if (resp.done) {
+    return new Response(chunk as any, { status, headers });
+  }
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      if (chunk.length > 0) {
+        controller.enqueue(chunk);
+      }
+    },
+    async pull(controller) {
+      const part = await resp.next();
+      if (part == null) {
+        controller.close();
+      } else {
+        controller.enqueue(part);
+      }
+    },
+  });
+  return new Response(body, { status, headers });
 }
