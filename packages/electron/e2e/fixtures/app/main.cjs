@@ -6,7 +6,7 @@ const { bundleProtocol, webviewBundle } = require('@wvb/electron');
 const wvb = webviewBundle({
   source: {
     builtinDir: path.join(__dirname, 'bundles'),
-    remoteDir: path.join(os.tmpdir(), 'wvb-electron-e2e-remote'),
+    remoteDir: process.env.WVB_E2E_REMOTE_DIR ?? path.join(os.tmpdir(), 'wvb-electron-e2e-remote'),
   },
   protocols: [bundleProtocol('app')],
 });
@@ -18,7 +18,7 @@ wvb.ready().then(async () => {
     show: false,
     webPreferences: { contextIsolation: true, nodeIntegration: false },
   });
-  await window.loadURL('app://hacker-news.wvb');
+  await window.loadURL(process.env.WVB_E2E_START_URL ?? 'app://hacker-news.wvb');
 });
 
 app.on('window-all-closed', () => app.quit());

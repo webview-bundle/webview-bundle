@@ -36,10 +36,10 @@ macro_rules! error_codes {
 
 error_codes! {
   Io => "io",
-  Compress => "compress",
-  Decompress => "decompress",
-  Encode => "encode",
-  Decode => "decode",
+  CompressionEncode => "compression_encode",
+  CompressionDecode => "compression_decode",
+  CborEncode => "cbor_encode",
+  CborDecode => "cbor_decode",
   Http => "http",
   HttpInvalidUri => "http_invalid_uri",
   Cancelled => "cancelled",
@@ -92,22 +92,14 @@ impl std::fmt::Display for ErrorCode {
 pub enum Error {
   #[error("io error: {0}")]
   Io(#[from] std::io::Error),
-  #[error("compress error: {0}")]
-  Compress(#[from] lz4_flex::block::CompressError),
-  #[error("decompress error: {0}")]
-  Decompress(#[from] lz4_flex::block::DecompressError),
-  #[error("encode error: {message}")]
-  Encode {
-    #[source]
-    error: bincode::error::EncodeError,
-    message: String,
-  },
-  #[error("decode error: {message}")]
-  Decode {
-    #[source]
-    error: bincode::error::DecodeError,
-    message: String,
-  },
+  #[error("compression encode error: {0}")]
+  CompressionEncode(#[source] Box<dyn std::error::Error + Send + Sync>),
+  #[error("compression decode error: {0}")]
+  CompressionDecode(#[source] Box<dyn std::error::Error + Send + Sync>),
+  #[error("cbor encode error: {message}")]
+  CborEncode { message: String },
+  #[error("cbor decode error: {message}")]
+  CborDecode { message: String },
   #[error("http error: {0}")]
   Http(#[from] http::Error),
   #[error("http invalid uri: {0}")]
@@ -180,6 +172,21 @@ pub enum Error {
 }
 
 impl Error {
+  #[allow(dead_code)]
+  pub(crate) fn compression_encode(
+    error: impl Into<Box<dyn std::error::Error + Send + Sync + 'static>>,
+  ) -> Self {
+    Self::CompressionEncode(error.into())
+  }
+
+  #[allow(dead_code)]
+  pub(crate) fn compression_decode(
+    error: impl Into<Box<dyn std::error::Error + Send + Sync + 'static>>,
+  ) -> Self {
+    Self::CompressionDecode(error.into())
+  }
+
+  #[cfg(feature = "source")]
   pub(crate) fn invalid_filepath(filepath: impl Into<String>) -> Self {
     Self::InvalidFilepath(filepath.into())
   }

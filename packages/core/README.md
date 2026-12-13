@@ -64,13 +64,11 @@ For more details, see the [documentation](https://wvb.dev/docs).
 ### Index
 
 - **Index**
-  - This field has dynamic bytes size which is determined by the value of the Index Size field, and
-    value is a big endian format.
-  - Format of index should be `HashMap` formatted with binary encoded:
+  - This field has dynamic bytes size which is determined by the value of the Index Size field.
+  - Index is a [CBOR](https://www.rfc-editor.org/rfc/rfc8949) map:
     - Key is a path for this file.
-    - Value contains offset, length for reading contents from the data field, content type and
-      uncompressed content length.
-    - Value can contain http headers which will be included in the response.
+    - Value is a map with integer keys. Unknown keys are skipped when decoding, so new keys can be
+      added without breaking readers.
 - **Index checksum (4 bytes)**
   - Checksum verifies that the full index data has been decoded correctly.
   - The checksum is the result
@@ -83,13 +81,22 @@ For more details, see the [documentation](https://wvb.dev/docs).
 - **Data**
   - This field has dynamic bytes size which can be determined each file offset and length from
     Index.
-  - Each file is compressed
-    with [lz4 block format](https://github.com/lz4/lz4/blob/dev/doc/lz4_Block_format.md),
-    prefixed with its uncompressed size as a 4-byte little endian value.
-  - Each compressed file is followed by a 4-byte checksum which is the result
+  - Each file is split into chunks of the original size recorded in the Index (64 KiB by
+    default), and each chunk is stored by the file's compression:
+    - none: the chunk as-is. Media files (video, audio, images) are usually stored this way so
+      range requests can be served by reading only the chunks they cover.
+    - lz4: the chunk compressed on its own
+      in [lz4 block format](https://github.com/lz4/lz4/blob/dev/doc/lz4_Block_format.md). The
+      Index records the compressed size of each chunk, so a range of the file is read by
+      decoding only the chunks it covers.
+  - Each stored chunk is followed by a 4-byte checksum which is the result
     of [xxHash-32 algorithm](https://github.com/Cyan4973/xxHash/blob/release/doc/xxhash_spec.md)
-    digesting the
-    size-prefixed compressed data as input.
+    digesting the stored chunk as input, so a chunk is verified on its own whether the whole
+    file or only a range of it is read:
+
+    ```
+    [chunk 0][checksum 0][chunk 1][checksum 1]...[chunk n][checksum n]
+    ```
 
 ## Source
 

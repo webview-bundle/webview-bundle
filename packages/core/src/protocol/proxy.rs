@@ -1,7 +1,6 @@
 use async_trait::async_trait;
 use http;
 use http::Uri;
-use std::borrow::Cow;
 use std::collections::HashMap;
 use std::pin::Pin;
 use std::sync::{Arc, OnceLock};
@@ -170,7 +169,7 @@ impl super::Protocol for ProxyProtocol {
   async fn handle(
     &self,
     request: http::Request<Vec<u8>>,
-  ) -> crate::Result<http::Response<Cow<'static, [u8]>>> {
+  ) -> crate::Result<super::ProtocolResponse> {
     let target = self
       .resolver
       .resolve(request.uri())
@@ -353,7 +352,10 @@ mod tests {
       "text/plain"
     );
     assert_eq!(response.headers().get("etag").unwrap(), "\"v1\"");
-    assert_eq!(response.body().as_ref(), b"Hello World");
+    assert_eq!(
+      response.into_body().into_bytes().await.unwrap(),
+      b"Hello World"
+    );
 
     // A conditional request is forwarded, and so is the `304` the upstream answers it with.
     let conditional = http::Request::builder()
@@ -364,6 +366,6 @@ mod tests {
       .unwrap();
     let response = protocol.handle(conditional).await.unwrap();
     assert_eq!(response.status(), 304);
-    assert!(response.body().is_empty());
+    assert!(response.body().is_done());
   }
 }

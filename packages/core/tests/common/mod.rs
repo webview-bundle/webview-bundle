@@ -2,7 +2,6 @@
 
 use http::Request;
 use std::sync::Arc;
-use wvb::BundleEntry;
 use wvb::remote::{BundleUpdate, Remote, Update};
 use wvb::source::{Source, SourceOptions};
 use wvb::testing::{TempDir, TestingBundle, TestingRemoteServer, TestingSourceBuilder};
@@ -10,6 +9,7 @@ use wvb::updater::{
   Updater, UpdaterDownloadResultKind, UpdaterInstallResultKind, UpdaterInstallTarget,
   UpdaterOptions,
 };
+use wvb::{BundleEntry, Compression};
 
 /// A base url nothing listens on, for updaters that must never reach a server.
 pub const OFFLINE_URL: &str = "http://127.0.0.1:1";
@@ -33,7 +33,10 @@ pub fn bundle(name: &str, version: &str, body: &[u8]) -> TestingBundle {
 pub fn bundle_of(name: &str, version: &str, entries: &[(&str, &[u8])]) -> TestingBundle {
   let mut bundle = TestingBundle::new(name, version);
   for (path, data) in entries {
-    bundle.add_entry(*path, BundleEntry::new(data, "text/html", None));
+    bundle.add_entry(
+      *path,
+      BundleEntry::new(data, Compression::Lz4, "text/html", None, None),
+    );
   }
   bundle
 }

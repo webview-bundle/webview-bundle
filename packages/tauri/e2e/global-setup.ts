@@ -4,8 +4,9 @@ import path from 'node:path';
 const srcTauriDir = path.join(import.meta.dirname, 'fixtures', 'app', 'src-tauri');
 
 export async function setup(): Promise<void> {
-  // The WebDriver suite only runs on Linux; avoid building a fixture for skipped tests.
-  if (process.platform !== 'linux') {
+  // The WebDriver suite runs on Linux and the self-reporting range suite on macOS; avoid building
+  // a fixture for skipped tests elsewhere.
+  if (process.platform !== 'linux' && process.platform !== 'darwin') {
     return;
   }
 

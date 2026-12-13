@@ -1,11 +1,13 @@
+use super::{ResponseBody, ResponseStream};
 use crate::protocol::uri::{UriBundleResolver, UriPathResolver};
-use crate::source::Source;
+use crate::source::{LoadedDescriptor, Source};
 use async_trait::async_trait;
 use http::{HeaderValue, Method, Request, Response, StatusCode, header};
 use http_range::HttpRange;
+use std::collections::VecDeque;
 use std::fmt::Formatter;
+use std::ops::RangeInclusive;
 use std::sync::Arc;
-use tokio::io::AsyncWriteExt;
 
 /// Protocol handler for serving files from bundle sources.
 ///
@@ -14,6 +16,8 @@ use tokio::io::AsyncWriteExt;
 ///
 /// - GET and HEAD HTTP methods
 /// - HTTP Range requests for streaming large files (video, audio)
+/// - Bodies streamed from the bundle file in parts instead of read into memory (see
+///   [`Self::set_part_size`])
 /// - Content-Type and custom HTTP headers from bundle index
 /// - Custom URI resolution for flexible URL-to-bundle mapping
 ///
@@ -82,6 +86,8 @@ pub struct BundleProtocol {
   source: Arc<Source>,
   bundle_resolver: UriBundleResolver,
   path_resolver: UriPathResolver,
+  part_size: usize,
+  max_range_length: Option<u64>,
 }
 
 impl std::fmt::Debug for BundleProtocol {
@@ -117,6 +123,8 @@ impl BundleProtocol {
       source: source.into(),
       bundle_resolver: UriBundleResolver::default(),
       path_resolver: UriPathResolver::default(),
+      part_size: crate::DEFAULT_STREAM_PART_SIZE,
+      max_range_length: None,
     }
   }
 
@@ -128,6 +136,34 @@ impl BundleProtocol {
   pub fn set_path_resolver(mut self, path_resolver: UriPathResolver) -> Self {
     self.path_resolver = path_resolver;
     self
+  }
+
+  /// Sets the size of the parts a response body is streamed in, about (default:
+  /// [`DEFAULT_STREAM_PART_SIZE`](crate::DEFAULT_STREAM_PART_SIZE), 1 MiB). A part ends at a
+  /// chunk boundary of the entry, so it is rounded up to one.
+  pub fn set_part_size(mut self, part_size: usize) -> Self {
+    self.part_size = part_size.max(1);
+    self
+  }
+
+  pub fn part_size(&self) -> usize {
+    self.part_size
+  }
+
+  /// Sets the most bytes a response to a range request holds (default: no limit). A longer range
+  /// is answered with its start, up to this length, as HTTP allows; a media player then requests
+  /// the rest as it needs it.
+  ///
+  /// Set this for a webview that does not apply backpressure to a response body, such as
+  /// `WKURLSchemeTask` on macOS and iOS: it buffers a body as fast as it is sent, so an
+  /// unlimited range (`bytes=0-` for a large video) is held in the webview's memory as a whole.
+  pub fn set_max_range_length(mut self, max_range_length: Option<u64>) -> Self {
+    self.max_range_length = max_range_length.map(|x| x.max(1));
+    self
+  }
+
+  pub fn max_range_length(&self) -> Option<u64> {
+    self.max_range_length
   }
 
   /// The resolver this protocol maps a request uri to a bundle name with. Hosts that need the name
@@ -246,10 +282,11 @@ impl BundleProtocol {
           return not_satisfiable();
         };
 
-        /// The Maximum bytes we send in one range
-        const MAX_LEN: u64 = 1000 * 1024;
-        let adjust_end =
-          |start: u64, end: u64, len: u64| start + (end - start).min(len - start).min(MAX_LEN - 1);
+        let adjust_end = |start: u64, end: u64| match self.max_range_length {
+          // `max` is at least 1; saturating so a huge one (`u64::MAX` for "no limit") does not wrap.
+          Some(max) => end.min(start.saturating_add(max - 1)),
+          None => end,
+        };
 
         // single-part range header
         let response = if ranges.len() == 1 {
@@ -261,7 +298,7 @@ impl BundleProtocol {
           if start >= len || end >= len || end < start {
             return not_satisfiable();
           }
-          end = adjust_end(start, end, len);
+          end = adjust_end(start, end);
 
           resp_headers.insert(
             header::CONTENT_RANGE,
@@ -273,17 +310,15 @@ impl BundleProtocol {
           if request.method() == Method::HEAD {
             resp.body(Vec::new().into())
           } else {
-            let buf = if let Some(data) = self.get_data(&descriptor, path).await? {
-              extract_buf(&data, start, end)
-            } else {
+            let Some(body) = self.body(&descriptor, path, Some(start..=end)).await? else {
               return not_found();
             };
-            resp.body(buf.into())
+            resp.body(body)
           }
         } else {
           let ranges = ranges
             .iter()
-            .filter_map(|&(start, mut end)| {
+            .filter_map(|&(start, end)| {
               // filter out unsatisfiable ranges
               //
               // this should be already taken care of by the range parsing library
@@ -291,50 +326,50 @@ impl BundleProtocol {
               if start >= len || end >= len || end < start {
                 None
               } else {
-                // adjust end byte for MAX_LEN
-                end = adjust_end(start, end, len);
-                Some((start, end))
+                Some((start, adjust_end(start, end)))
               }
             })
             .collect::<Vec<_>>();
 
           let boundary = random_boundary();
-          let boundary_sep = format!("\r\n--{boundary}\r\n");
+          let heads = ranges
+            .into_iter()
+            .map(|(start, end)| {
+              let head = format!(
+                "\r\n--{boundary}\r\n{}: {}\r\n{}: bytes {start}-{end}/{len}\r\n\r\n",
+                header::CONTENT_TYPE,
+                entry.content_type(),
+                header::CONTENT_RANGE,
+              );
+              (head.into_bytes(), start..=end)
+            })
+            .collect::<VecDeque<_>>();
+          let tail = format!("\r\n--{boundary}--\r\n").into_bytes();
+          let content_length = heads
+            .iter()
+            .map(|(head, range)| head.len() as u64 + range.end() + 1 - range.start())
+            .sum::<u64>()
+            + tail.len() as u64;
 
           resp_headers.insert(
             header::CONTENT_TYPE,
             HeaderValue::from_str(&format!("multipart/byteranges; boundary={boundary}")).unwrap(),
           );
+          resp_headers.insert(header::CONTENT_LENGTH, HeaderValue::from(content_length));
           resp = resp.status(StatusCode::PARTIAL_CONTENT);
 
           if request.method() == Method::HEAD {
             resp.body(Vec::new().into())
           } else {
-            let buf = if let Some(data) = self.get_data(&descriptor, path).await? {
-              let mut buf = Vec::new();
-              for (start, end) in ranges {
-                buf.write_all(boundary_sep.as_bytes()).await?;
-                buf
-                  .write_all(
-                    format!("{}: {}\r\n", header::CONTENT_TYPE, entry.content_type()).as_bytes(),
-                  )
-                  .await?;
-                buf
-                  .write_all(
-                    format!("{}: bytes {start}-{end}/{len}\r\n", header::CONTENT_RANGE).as_bytes(),
-                  )
-                  .await?;
-                buf.write_all("\r\n".as_bytes()).await?;
-
-                let range_buf = extract_buf(&data, start, end);
-                buf.extend_from_slice(&range_buf);
-              }
-              buf.write_all(boundary_sep.as_bytes()).await?;
-              buf
-            } else {
-              return not_found();
+            let stream = MultipartStream {
+              descriptor: descriptor.clone(),
+              path: path.to_string(),
+              part_size: self.part_size,
+              heads,
+              tail: Some(tail),
+              current: None,
             };
-            resp.body(buf.into())
+            resp.body(with_first_part(stream).await?)
           }
         }?;
         return Ok(response);
@@ -345,26 +380,115 @@ impl BundleProtocol {
         return Ok(response);
       }
 
-      let data = if let Some(data) = self.get_data(&descriptor, path).await? {
-        data
-      } else {
+      let Some(body) = self.body(&descriptor, path, None).await? else {
         return not_found();
       };
-
-      let response = resp.body(data.into())?;
+      let response = resp.body(body)?;
       Ok(response)
     } else {
       not_found()
     }
   }
 
-  /// Reads an entry, applying the read options the source was configured with.
-  async fn get_data(
+  /// The body of the entry at `path`, or of the `range` of it, streamed from the bundle file.
+  async fn body(
     &self,
-    descriptor: &crate::source::LoadedDescriptor,
+    descriptor: &LoadedDescriptor,
     path: &str,
-  ) -> crate::Result<Option<Vec<u8>>> {
-    descriptor.get_data(path).await
+    range: Option<RangeInclusive<u64>>,
+  ) -> crate::Result<Option<ResponseBody>> {
+    let Some(stream) = descriptor.stream_data(path, range).await? else {
+      return Ok(None);
+    };
+    let body = with_first_part(stream.set_part_size(self.part_size)).await?;
+    Ok(Some(body))
+  }
+}
+
+/// Reads the first part of `stream` before the response is returned, so that an error reading it
+/// (such as a checksum mismatch) is returned by `handle` rather than after the headers are sent.
+async fn with_first_part(mut stream: impl ResponseStream + 'static) -> crate::Result<ResponseBody> {
+  let first = stream.next().await?;
+  Ok(ResponseBody::new(FirstPartStream {
+    first,
+    rest: stream,
+  }))
+}
+
+struct FirstPartStream<S> {
+  first: Option<Vec<u8>>,
+  rest: S,
+}
+
+#[async_trait]
+impl<S: ResponseStream> ResponseStream for FirstPartStream<S> {
+  async fn next(&mut self) -> crate::Result<Option<Vec<u8>>> {
+    match self.first.take() {
+      Some(first) => Ok(Some(first)),
+      None => self.rest.next().await,
+    }
+  }
+
+  fn is_done(&self) -> bool {
+    self.first.is_none() && self.rest.is_done()
+  }
+}
+
+/// A `multipart/byteranges` body: each range, after its part headers, streamed from the bundle
+/// file one at a time, then the closing delimiter.
+struct MultipartStream {
+  descriptor: Arc<LoadedDescriptor>,
+  path: String,
+  part_size: usize,
+  /// The part headers (with the delimiter before them) and range of each part not started yet.
+  heads: VecDeque<(Vec<u8>, RangeInclusive<u64>)>,
+  tail: Option<Vec<u8>>,
+  current: Option<crate::EntryStream<tokio::fs::File>>,
+}
+
+impl MultipartStream {
+  async fn read_next(&mut self) -> crate::Result<Option<Vec<u8>>> {
+    if let Some(current) = &mut self.current {
+      if let Some(part) = current.next_part().await? {
+        return Ok(Some(part));
+      }
+      self.current = None;
+    }
+    let Some((mut head, range)) = self.heads.pop_front() else {
+      return Ok(self.tail.take());
+    };
+    let mut stream = self
+      .descriptor
+      .stream_data(&self.path, Some(range))
+      .await?
+      .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound))?
+      .set_part_size(self.part_size);
+    // The part headers go out with the first part of the range, not in a call of their own.
+    if let Some(part) = stream.next_part().await? {
+      head.extend_from_slice(&part);
+    }
+    self.current = Some(stream);
+    Ok(Some(head))
+  }
+}
+
+#[async_trait]
+impl ResponseStream for MultipartStream {
+  /// The body ends at the first error, rather than going on with the ranges after it.
+  async fn next(&mut self) -> crate::Result<Option<Vec<u8>>> {
+    let next = self.read_next().await;
+    if next.is_err() {
+      self.current = None;
+      self.heads.clear();
+      self.tail = None;
+    }
+    next
+  }
+
+  fn is_done(&self) -> bool {
+    self.current.as_ref().is_none_or(|x| x.remaining() == 0)
+      && self.heads.is_empty()
+      && self.tail.is_none()
   }
 }
 
@@ -387,26 +511,12 @@ fn random_boundary() -> String {
     })
 }
 
-fn extract_buf(data: &[u8], start: u64, end: u64) -> Vec<u8> {
-  let data_len = data.len() as u64;
-  let start_i = start.min(data_len);
-  let end_i = end.min(data_len.saturating_sub(1));
-
-  let capacity = end + 1 - start;
-  let mut buf = Vec::with_capacity(capacity as usize);
-  if start_i <= end_i {
-    let s = start as usize;
-    let e = (end + 1) as usize;
-    buf.extend_from_slice(&data[s..e]);
-  }
-  buf
-}
-
 #[cfg(test)]
 mod tests {
   use super::*;
   use crate::protocol::Protocol;
-  use crate::testing::Fixtures;
+  use crate::testing::{Fixtures, TestingBundle, TestingSourceBuilder};
+  use crate::{BundleEntry, Compression};
 
   #[tokio::test]
   async fn smoke() {
@@ -693,7 +803,7 @@ mod tests {
       "bytes 0-100/475918"
     );
     assert_eq!(resp.headers().get(header::CONTENT_LENGTH).unwrap(), "101");
-    let body = resp.body().to_vec();
+    let body = resp.into_body().into_bytes().await.unwrap();
     assert_eq!(
       body,
       vec![
@@ -862,5 +972,400 @@ mod tests {
       .await
       .unwrap();
     assert_eq!(resp.status(), 200);
+  }
+
+  const MEDIA_LEN: usize = 3_000_000;
+
+  fn media() -> Vec<u8> {
+    (0..MEDIA_LEN).map(|i| (i * 31 % 251) as u8).collect()
+  }
+
+  /// Serves `media()` from `/video.mp4` stored without compression, and from `/video.lz4.mp4`
+  /// stored with lz4.
+  fn media_protocol() -> BundleProtocol {
+    let data = media();
+    let mut bundle = TestingBundle::new("app", "1.0.0");
+    bundle.add_entry(
+      "/video.mp4",
+      BundleEntry::new(&data, Compression::No, "video/mp4", None, None),
+    );
+    bundle.add_entry(
+      "/video.lz4.mp4",
+      BundleEntry::new(&data, Compression::Lz4, "video/mp4", None, None),
+    );
+    let mut builder = TestingSourceBuilder::new();
+    builder.add_builtin_bundle(bundle);
+    BundleProtocol::new(Arc::new(builder.build().unwrap()))
+  }
+
+  fn range_request(method: &str, path: &str, range: &str) -> Request<Vec<u8>> {
+    Request::builder()
+      .uri(format!("https://app.wvb{path}"))
+      .method(method)
+      .header(header::RANGE, range)
+      .body(vec![])
+      .unwrap()
+  }
+
+  fn header_str<B>(resp: &Response<B>, name: header::HeaderName) -> Option<&str> {
+    resp.headers().get(name).map(|x| x.to_str().unwrap())
+  }
+
+  fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+    haystack.windows(needle.len()).any(|x| x == needle)
+  }
+
+  #[tokio::test]
+  async fn range_request_on_uncompressed_entry() {
+    let protocol = media_protocol();
+    let data = media();
+    for path in ["/video.mp4", "/video.lz4.mp4"] {
+      let resp = protocol
+        .handle(range_request("GET", path, "bytes=100-199"))
+        .await
+        .unwrap();
+      assert_eq!(resp.status(), 206, "{path}");
+      assert_eq!(
+        header_str(&resp, header::CONTENT_RANGE),
+        Some(format!("bytes 100-199/{MEDIA_LEN}").as_str())
+      );
+      assert_eq!(header_str(&resp, header::CONTENT_LENGTH), Some("100"));
+      assert_eq!(
+        resp.into_body().into_bytes().await.unwrap(),
+        &data[100..200],
+        "{path}"
+      );
+    }
+  }
+
+  #[tokio::test]
+  async fn range_request_on_uncompressed_entry_suffix_and_open_ended() {
+    let protocol = media_protocol();
+    let data = media();
+
+    let resp = protocol
+      .handle(range_request("GET", "/video.mp4", "bytes=-100"))
+      .await
+      .unwrap();
+    assert_eq!(resp.status(), 206);
+    assert_eq!(
+      resp.into_body().into_bytes().await.unwrap(),
+      &data[MEDIA_LEN - 100..]
+    );
+
+    // An open-ended range is answered with the whole rest of the entry.
+    let resp = protocol
+      .handle(range_request("GET", "/video.mp4", "bytes=1000-"))
+      .await
+      .unwrap();
+    assert_eq!(resp.status(), 206);
+    assert_eq!(
+      header_str(&resp, header::CONTENT_RANGE),
+      Some(format!("bytes 1000-{}/{MEDIA_LEN}", MEDIA_LEN - 1).as_str())
+    );
+    assert_eq!(
+      header_str(&resp, header::CONTENT_LENGTH),
+      Some((MEDIA_LEN - 1000).to_string().as_str())
+    );
+    assert_eq!(resp.into_body().into_bytes().await.unwrap(), &data[1000..]);
+  }
+
+  #[tokio::test]
+  async fn max_range_length_caps_ranges() {
+    let data = media();
+    for path in ["/video.mp4", "/video.lz4.mp4"] {
+      let protocol = media_protocol().set_max_range_length(Some(1000 * 1024));
+      for (range, start, end) in [
+        // An open-ended range and a range longer than the limit are answered with their start.
+        ("bytes=1000-", 1000, 1000 + 1000 * 1024 - 1),
+        ("bytes=0-", 0, 1000 * 1024 - 1),
+        ("bytes=0-2999999", 0, 1000 * 1024 - 1),
+        // A range within the limit is answered as a whole.
+        ("bytes=100-199", 100, 199),
+        ("bytes=-100", MEDIA_LEN - 100, MEDIA_LEN - 1),
+      ] {
+        let resp = protocol
+          .handle(range_request("GET", path, range))
+          .await
+          .unwrap();
+        assert_eq!(resp.status(), 206, "{path} {range}");
+        assert_eq!(
+          header_str(&resp, header::CONTENT_RANGE),
+          Some(format!("bytes {start}-{end}/{MEDIA_LEN}").as_str()),
+          "{path} {range}"
+        );
+        assert_eq!(
+          header_str(&resp, header::CONTENT_LENGTH),
+          Some((end + 1 - start).to_string().as_str()),
+          "{path} {range}"
+        );
+        assert_eq!(
+          resp.into_body().into_bytes().await.unwrap(),
+          &data[start..=end],
+          "{path} {range}"
+        );
+      }
+
+      // A limit of `u64::MAX`, as an FFI caller may pass for "no limit", does not overflow.
+      let resp = media_protocol()
+        .set_max_range_length(Some(u64::MAX))
+        .handle(range_request("GET", path, "bytes=1000-"))
+        .await
+        .unwrap();
+      assert_eq!(
+        header_str(&resp, header::CONTENT_RANGE),
+        Some(format!("bytes 1000-{}/{MEDIA_LEN}", MEDIA_LEN - 1).as_str()),
+        "{path}"
+      );
+      assert_eq!(
+        resp.into_body().into_bytes().await.unwrap(),
+        &data[1000..],
+        "{path}"
+      );
+
+      // The limit is at least 1 byte.
+      let protocol = media_protocol().set_max_range_length(Some(0));
+      assert_eq!(protocol.max_range_length(), Some(1));
+      let resp = protocol
+        .handle(range_request("GET", path, "bytes=0-"))
+        .await
+        .unwrap();
+      assert_eq!(header_str(&resp, header::CONTENT_LENGTH), Some("1"));
+    }
+  }
+
+  #[tokio::test]
+  async fn multi_range_request_on_uncompressed_entry() {
+    let protocol = media_protocol();
+    let data = media();
+    let resp = protocol
+      .handle(range_request(
+        "GET",
+        "/video.mp4",
+        "bytes=0-9,2000000-2000009",
+      ))
+      .await
+      .unwrap();
+    assert_eq!(resp.status(), 206);
+    let boundary = header_str(&resp, header::CONTENT_TYPE)
+      .unwrap()
+      .strip_prefix("multipart/byteranges; boundary=")
+      .unwrap()
+      .to_string();
+    let content_length: usize = header_str(&resp, header::CONTENT_LENGTH)
+      .unwrap()
+      .parse()
+      .unwrap();
+    let body = resp.into_body().into_bytes().await.unwrap();
+    assert_eq!(body.len(), content_length);
+    for (start, end) in [(0, 9), (2_000_000, 2_000_009)] {
+      let mut part = format!(
+        "\r\n--{boundary}\r\ncontent-type: video/mp4\r\ncontent-range: bytes {start}-{end}/{MEDIA_LEN}\r\n\r\n"
+      )
+      .into_bytes();
+      part.extend_from_slice(&data[start..=end]);
+      assert!(contains(&body, &part), "missing part {start}-{end}");
+    }
+    assert!(body.ends_with(format!("\r\n--{boundary}--\r\n").as_bytes()));
+  }
+
+  #[tokio::test]
+  async fn multi_range_request_streams_each_range() {
+    let data = media();
+    for path in ["/video.mp4", "/video.lz4.mp4"] {
+      let protocol = media_protocol()
+        .set_part_size(256 * 1024)
+        .set_max_range_length(Some(600 * 1024));
+      let resp = protocol
+        .handle(range_request("GET", path, "bytes=0-,2000000-2000009"))
+        .await
+        .unwrap();
+      let content_length: usize = header_str(&resp, header::CONTENT_LENGTH)
+        .unwrap()
+        .parse()
+        .unwrap();
+      let mut stream = resp.into_body();
+      let mut body = vec![];
+      let mut parts = 0;
+      while !stream.is_done() {
+        parts += 1;
+        body.extend(stream.next().await.unwrap().unwrap());
+      }
+      assert_eq!(stream.next().await.unwrap(), None);
+      assert_eq!(body.len(), content_length, "{path}");
+      // The capped first range in parts of 256 KiB, the second range, and the delimiter.
+      assert_eq!(parts, 3 + 1 + 1, "{path}");
+      assert!(contains(&body, &data[..600 * 1024]), "{path}");
+      assert!(contains(&body, &data[2_000_000..=2_000_009]), "{path}");
+    }
+  }
+
+  #[tokio::test]
+  async fn range_request_on_uncompressed_entry_not_satisfiable() {
+    let protocol = media_protocol();
+    let resp = protocol
+      .handle(range_request(
+        "GET",
+        "/video.mp4",
+        &format!("bytes={MEDIA_LEN}-"),
+      ))
+      .await
+      .unwrap();
+    assert_eq!(resp.status(), 416);
+    assert_eq!(
+      header_str(&resp, header::CONTENT_RANGE),
+      Some(format!("bytes */{MEDIA_LEN}").as_str())
+    );
+  }
+
+  #[tokio::test]
+  async fn head_range_request_on_uncompressed_entry() {
+    let protocol = media_protocol();
+    let resp = protocol
+      .handle(range_request("HEAD", "/video.mp4", "bytes=100-199"))
+      .await
+      .unwrap();
+    assert_eq!(resp.status(), 206);
+    assert_eq!(header_str(&resp, header::CONTENT_LENGTH), Some("100"));
+    assert!(resp.body().is_done());
+  }
+
+  #[tokio::test]
+  async fn get_uncompressed_entry_without_range() {
+    let protocol = media_protocol();
+    let resp = protocol
+      .handle(
+        Request::builder()
+          .uri("https://app.wvb/video.mp4")
+          .body(vec![])
+          .unwrap(),
+      )
+      .await
+      .unwrap();
+    assert_eq!(resp.status(), 200);
+    assert_eq!(
+      header_str(&resp, header::CONTENT_LENGTH),
+      Some(MEDIA_LEN.to_string().as_str())
+    );
+    assert_eq!(resp.into_body().into_bytes().await.unwrap(), media());
+  }
+
+  fn get_request(path: &str) -> Request<Vec<u8>> {
+    Request::builder()
+      .uri(format!("https://app.wvb{path}"))
+      .body(vec![])
+      .unwrap()
+  }
+
+  #[tokio::test]
+  async fn streams_every_body() {
+    let data = media();
+    for path in ["/video.mp4", "/video.lz4.mp4"] {
+      let protocol = media_protocol();
+      assert_eq!(protocol.part_size(), crate::DEFAULT_STREAM_PART_SIZE);
+      assert_eq!(protocol.max_range_length(), None);
+
+      let full = protocol.handle(get_request(path)).await.unwrap();
+      assert_eq!(full.status(), 200);
+      assert!(!full.body().is_done(), "{path}");
+      assert_eq!(full.into_body().into_bytes().await.unwrap(), data, "{path}");
+
+      // An open-ended range is streamed to the end of the entry.
+      let open = protocol
+        .handle(range_request("GET", path, "bytes=1000-"))
+        .await
+        .unwrap();
+      assert_eq!(open.into_body().into_bytes().await.unwrap(), &data[1000..]);
+    }
+  }
+
+  #[tokio::test]
+  async fn body_that_fits_in_one_part_is_done_after_it() {
+    let data = media();
+    let part_size = crate::DEFAULT_CHUNK_SIZE as usize;
+    for path in ["/video.mp4", "/video.lz4.mp4"] {
+      let protocol = media_protocol().set_part_size(part_size);
+      for len in [1, part_size] {
+        let range = format!("bytes=0-{}", len - 1);
+        let resp = protocol
+          .handle(range_request("GET", path, &range))
+          .await
+          .unwrap();
+        let mut body = resp.into_body();
+        assert_eq!(
+          body.next().await.unwrap().unwrap(),
+          &data[..len],
+          "{path} {range}"
+        );
+        assert!(body.is_done(), "{path} {range}");
+      }
+
+      let range = format!("bytes=0-{part_size}");
+      let resp = protocol
+        .handle(range_request("GET", path, &range))
+        .await
+        .unwrap();
+      let mut stream = resp.into_body();
+      assert!(!stream.is_done());
+      assert_eq!(stream.next().await.unwrap().unwrap(), &data[..part_size]);
+      assert!(!stream.is_done());
+      assert_eq!(
+        stream.next().await.unwrap().unwrap(),
+        &data[part_size..=part_size]
+      );
+      assert!(stream.is_done(), "{path}");
+      assert_eq!(stream.next().await.unwrap(), None);
+    }
+  }
+
+  #[tokio::test]
+  async fn streams_parts_of_the_given_size() {
+    let data = media();
+    for part_size in [256 * 1024, crate::DEFAULT_STREAM_PART_SIZE] {
+      let protocol = media_protocol().set_part_size(part_size);
+      let resp = protocol.handle(get_request("/video.mp4")).await.unwrap();
+      let mut stream = resp.into_body();
+      let mut read = vec![];
+      while let Some(part) = stream.next().await.unwrap() {
+        assert!(part.len() <= part_size, "part of {} bytes", part.len());
+        if read.len() + part.len() < data.len() {
+          assert_eq!(part.len(), part_size);
+        }
+        read.extend(part);
+      }
+      assert_eq!(read, data);
+    }
+  }
+
+  #[tokio::test]
+  async fn errors_and_head_responses_have_no_body() {
+    let protocol = media_protocol();
+    let unsatisfiable = protocol
+      .handle(range_request(
+        "GET",
+        "/video.mp4",
+        &format!("bytes={MEDIA_LEN}-"),
+      ))
+      .await
+      .unwrap();
+    assert_eq!(unsatisfiable.status(), 416);
+    assert!(unsatisfiable.body().is_done());
+
+    let head = protocol
+      .handle(range_request("HEAD", "/video.mp4", "bytes=0-"))
+      .await
+      .unwrap();
+    assert_eq!(head.status(), 206);
+    assert_eq!(
+      header_str(&head, header::CONTENT_LENGTH),
+      Some(MEDIA_LEN.to_string().as_str())
+    );
+    assert!(head.body().is_done());
+
+    let missing = protocol
+      .handle(range_request("GET", "/missing.mp4", "bytes=0-1"))
+      .await
+      .unwrap();
+    assert_eq!(missing.status(), 404);
   }
 }

@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { BundleBuilder, readBundle, writeBundle } from '../dist/index.js';
+import { BundleBuilder, readBundle, writeBundle, writeBundleIntoBuffer } from '../dist/index.js';
 
 const DEFAULT_VERSION = 'v1';
 
@@ -44,18 +44,24 @@ describe('builder', () => {
     ).not.toThrowError();
   });
 
-  // The seed is part of the checksum, so it must reach the writer rather than be dropped.
-  it('the data checksum seed reaches the written entry', () => {
-    const checksumWithSeed = (seed?: number) => {
+  // The seed is part of the checksum, so it must reach the writer rather than be dropped. Reading
+  // with a matching or mismatched seed is checked in source.spec.ts.
+  it('the data checksum seed reaches the chunk checksums only', () => {
+    const write = (seed?: number) => {
       const builder = new BundleBuilder('v1');
       builder.insertEntry('/index.js', INDEX_JS_BUF);
-      const options = seed == null ? undefined : { dataChecksum: { seed } };
-      return builder.build(options).getDataChecksum('/index.js');
+      const bundle = builder.build(seed == null ? undefined : { dataChecksum: { seed } });
+      const bytes = writeBundleIntoBuffer(bundle);
+      const dataOffset = Number(bundle.descriptor().header().indexEndOffset());
+      return { head: bytes.subarray(0, dataOffset), data: bytes.subarray(dataOffset) };
     };
 
-    expect(checksumWithSeed(3)).toBe(checksumWithSeed(3));
-    expect(checksumWithSeed(3)).not.toBe(checksumWithSeed());
-    expect(checksumWithSeed(7)).not.toBe(checksumWithSeed(3));
+    const seeded = write(3);
+    // Header and index (with their own checksums) do not change, the data section does.
+    expect(seeded.head).toEqual(write().head);
+    expect(seeded.data).not.toEqual(write().data);
+    expect(seeded.data).not.toEqual(write(7).data);
+    expect(seeded.data).toEqual(write(3).data);
   });
 });
 
@@ -97,6 +103,22 @@ describe('bundle', () => {
     expect(entry?.headers).toEqual({
       foo: 'bar',
     });
+  });
+
+  it('stores entries with the given compression', () => {
+    const video = Buffer.alloc(1024, 7);
+    const builder = new BundleBuilder();
+    builder.insertEntry('/index.js', INDEX_JS_BUF);
+    builder.insertEntry('/video.mp4', video, 'video/mp4', undefined, 'no');
+    const bundle = builder.build();
+    const index = bundle.descriptor().index();
+
+    expect(index.getEntry('/index.js')?.compression).toEqual('lz4');
+    const entry = index.getEntry('/video.mp4');
+    expect(entry?.compression).toEqual('no');
+    expect(entry?.len).toEqual(video.byteLength);
+    expect(entry?.contentLength).toEqual(video.byteLength);
+    expect(bundle.getData('/video.mp4')).toEqual(video);
   });
 });
 

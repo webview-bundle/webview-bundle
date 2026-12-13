@@ -47,6 +47,8 @@ integrity?: string | null;
  */
 metadata?: Partial<{ [key in string]: string }> | null }
 
+export type ByteRange = { start: number; end: number }
+
 /**
  * How a bundle section's xxHash checksum is verified when that section is read. The same options
  * apply to the header, the index and each entry's data.
@@ -68,6 +70,12 @@ seed?: number | null }
  * The seed an xxHash checksum is written with.
  */
 export type ChecksumWriteOptions = { seed?: number | null }
+
+/**
+ * How a file's data is stored in a bundle: `no` keeps it as-is (range requests read only the
+ * chunks they cover, which suits media files) and `lz4` compresses it with LZ4.
+ */
+export type Compression = "no" | "lz4"
 
 /**
  * How each entry's data is read out of a bundle's data section.
@@ -137,9 +145,10 @@ tcpNodelay?: boolean | null }
 
 /**
  * Metadata for a single file in a bundle's index. Sizes are byte counts (`offset`/`len` over the
- * compressed data section; `contentLength` is the original, decompressed size).
+ * stored data, which is LZ4-compressed when `compression` is `lz4`, with `len` leaving out the
+ * chunk checksums; `contentLength` is the original size).
  */
-export type IndexEntry = { offset: number; len: number; isEmpty: boolean; contentType: string; contentLength: number; headers: Partial<{ [key in string]: string }> }
+export type IndexEntry = { offset: number; len: number; isEmpty: boolean; compression: Compression; contentType: string; contentLength: number; headers: Partial<{ [key in string]: string }> }
 
 /**
  * How a bundle's index is read.
@@ -280,7 +289,7 @@ bundles: BundleUpdate[];
 /**
  * Provider-defined, string-valued update metadata.
  */
-metadata: Partial<{ [key in string]: string }> }
+metadata: Partial<{ [key in string]: string }> | null }
 
 /**
  * Signature metadata returned with an update document.

@@ -19,6 +19,8 @@ let project = Project(
             resources: [
                 "TestApp/Assets.xcassets",
                 .folderReference(path: "./assets"),
+                // The media fixture shared with the desktop e2e suites (`RangeWebView`).
+                .folderReference(path: "../../../core/tests/fixtures/media"),
             ],
             dependencies: [
                 .package(product: "WebViewBundleLibrary"),

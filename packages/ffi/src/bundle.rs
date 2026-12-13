@@ -1,3 +1,4 @@
+use crate::compression::Compression;
 use crate::http::HttpHeaders;
 use crate::mime::MimeType;
 use crate::version::Version;
@@ -36,14 +37,15 @@ impl Header {
 
 /// Metadata for a single entry stored in the bundle index.
 ///
-/// `offset` and `len` refer to the entry's position in the data section.
-/// `content_length` is the logical (uncompressed) size exposed to HTTP clients,
-/// which may differ from `len` if the data is stored compressed.
+/// `offset` is the byte offset in the data section, and `len` is the length of the stored
+/// data in bytes, without the chunk checksums.
+/// `content_length` is the original file size, before any compression.
 #[derive(uniffi::Record, Clone, Debug)]
 pub struct IndexEntry {
   pub offset: u64,
   pub len: u64,
   pub is_empty: bool,
+  pub compression: Compression,
   pub content_type: String,
   pub content_length: u64,
   pub headers: HashMap<String, String>,
@@ -55,6 +57,7 @@ impl From<&wvb::IndexEntry> for IndexEntry {
       offset: value.offset(),
       len: value.len(),
       is_empty: value.is_empty(),
+      compression: value.compression().into(),
       content_type: value.content_type().to_string(),
       content_length: value.content_length(),
       headers: HttpHeaders::from(value.headers()).0,
@@ -167,18 +170,6 @@ impl BundleDescriptor {
     let data = self.descriptor().get_data(file, &path)?;
     Ok(data)
   }
-
-  /// Reads the stored xxHash-32 checksum of the entry at `path` out of the bundle file at
-  /// `filepath`. Returns `None` when `path` is not in the bundle.
-  pub fn get_data_checksum(
-    &self,
-    filepath: String,
-    path: String,
-  ) -> Result<Option<u32>, crate::Error> {
-    let file = open_file(&filepath)?;
-    let checksum = self.descriptor().get_data_checksum(file, &path)?;
-    Ok(checksum)
-  }
 }
 
 #[uniffi::export(async_runtime = "tokio")]
@@ -194,21 +185,6 @@ impl BundleDescriptor {
     let file = async_open_file(&filepath).await?;
     let data = self.descriptor().async_get_data(file, &path).await?;
     Ok(data)
-  }
-
-  /// Asynchronously reads the stored xxHash-32 checksum of the entry at `path` out of the
-  /// bundle file at `filepath`. Returns `None` when `path` is not in the bundle.
-  pub async fn async_get_data_checksum(
-    &self,
-    filepath: String,
-    path: String,
-  ) -> Result<Option<u32>, crate::Error> {
-    let file = async_open_file(&filepath).await?;
-    let checksum = self
-      .descriptor()
-      .async_get_data_checksum(file, &path)
-      .await?;
-    Ok(checksum)
   }
 }
 
@@ -241,11 +217,6 @@ impl Bundle {
   /// Returns the raw bytes for the entry at `path`, or `None` if the path does not exist.
   pub fn get_data(&self, path: String) -> Result<Option<Vec<u8>>, crate::Error> {
     Ok(self.inner.get_data(&path)?.map(|x| x.to_vec()))
-  }
-
-  /// Returns the CRC-32 checksum of the data at `path`, or `None` if the path does not exist.
-  pub fn get_data_checksum(&self, path: String) -> Result<Option<u32>, crate::Error> {
-    Ok(self.inner.get_data_checksum(&path)?)
   }
 }
 
@@ -301,10 +272,10 @@ pub struct BuildOptions {
   pub data_checksum: Option<ChecksumWriteOptions>,
 }
 
-/// How each entry's xxHash-32 data checksum is verified when its data is read.
+/// How the xxHash-32 checksum of the header, the index or a stored chunk is verified on read.
 #[derive(uniffi::Record, Clone, Debug)]
 pub struct ChecksumReadOptions {
-  /// Verify each entry's data checksum when its data is read (default: `true`).
+  /// Verify the checksum on read (default: `true`).
   #[uniffi(default = None)]
   pub verify: Option<bool>,
   /// The seed the data checksums were built with (default: `0`).
@@ -342,10 +313,10 @@ impl From<ChecksumWriteOptions> for wvb::ChecksumWriteOptions {
   }
 }
 
-/// How each entry's data checksum is verified when its data is read.
+/// How entry data is read out of a bundle's data section.
 #[derive(uniffi::Record, Clone, Debug)]
 pub struct DataReadOptions {
-  /// How each entry's data checksum is verified.
+  /// How the checksum of each stored chunk is verified.
   #[uniffi(default = None)]
   pub checksum: Option<ChecksumReadOptions>,
 }
@@ -484,12 +455,15 @@ impl BundleBuilder {
   /// Inserts an entry at `path`. Returns `true` if a previous entry was replaced.
   ///
   /// `content_type` is inferred from the data bytes and file extension when `None`.
+  /// `compression` defaults to `Lz4` when `None`.
+  #[uniffi::method(default(compression = None))]
   pub fn insert_entry(
     &self,
     path: String,
     data: Vec<u8>,
     content_type: Option<String>,
     headers: Option<HashMap<String, String>>,
+    compression: Option<Compression>,
   ) -> Result<bool, crate::Error> {
     let headers = if let Some(h) = headers {
       Some(HeaderMap::try_from(HttpHeaders::from(h))?)
@@ -498,7 +472,8 @@ impl BundleBuilder {
     };
     let content_type = content_type
       .unwrap_or_else(|| MimeType::parse_with_fallback(&data, &path, MimeType::OctetStream));
-    let entry = BundleEntry::new(&data, content_type, headers);
+    let compression = compression.map_or(wvb::Compression::Lz4, Into::into);
+    let entry = BundleEntry::new(&data, compression, content_type, headers, None);
     let replaced = self
       .inner
       .lock()
