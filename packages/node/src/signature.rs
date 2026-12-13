@@ -59,7 +59,7 @@ pub enum SignatureAlgorithm {
 ///   data: derKey,
 /// };
 ///
-/// // Raw bytes (Ed25519 and ML-DSA)
+/// // Raw Ed25519 public key (32 bytes); ML-DSA raw keys are 1,312 to 2,592 bytes
 /// const rawKey = new Uint8Array(32);
 /// const config3 = {
 ///   format: 'raw',
