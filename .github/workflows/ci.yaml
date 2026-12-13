@@ -12,7 +12,7 @@ jobs:
     if: "!contains(github.event.head_commit.message, '[skip ci]')"
     steps:
       - name: Git checkout
-        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # 6.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # 7.0.1
       - name: Setup Rust
         uses: ./.github/actions/rust-setup
         with:
@@ -113,7 +113,7 @@ jobs:
       CFLAGS_aarch64_unknown_linux_gnu: ${{ matrix.settings.target == 'aarch64-unknown-linux-gnu' && '-D__ARM_ARCH=8' || '' }}
     steps:
       - name: Git checkout
-        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # 6.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # 7.0.1
       - name: Setup Node.js
         uses: ./.github/actions/node-setup
       - name: Setup Rust
@@ -126,7 +126,7 @@ jobs:
             packages/tauri/e2e/fixtures/app/src-tauri -> target
       - name: Setup Deno
         if: ${{ !matrix.settings.build_only }}
-        uses: jdx/mise-action@1648a7812b9aeae629881980618f079932869151 # 4.0.1
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # 5.5.0
         with:
           install_args: "deno"
       - name: Setup tauri for linux
@@ -146,7 +146,7 @@ jobs:
         with:
           version: 0.14.1
       - name: Install cargo-zigbuild
-        uses: taiki-e/install-action@288875dd3d64326724fa6d9593062d9f8ba0b131 # 2.67.30
+        uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # 2.90.8
         if: ${{ contains(matrix.settings.target, 'musl') }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -181,7 +181,7 @@ jobs:
         run: node ./xtask/cli.ts size collect --out size-report/${{ matrix.settings.target }}.json
         shell: bash
       - name: Upload size report
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # 6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # 7.0.2
         with:
           name: size-report-${{ matrix.settings.target }}
           path: size-report
@@ -206,7 +206,7 @@ jobs:
           exit 1
       - name: Install tauri-driver
         if: ${{ !matrix.settings.build_only && matrix.settings.host == 'ubuntu-latest' }}
-        run: cargo install tauri-driver --locked
+        run: cargo install tauri-driver --locked --version 2.1.0
       - name: Run e2e test with xvfb (Linux)
         if: ${{ !matrix.settings.build_only && matrix.settings.host == 'ubuntu-latest' }}
         run: xvfb-run -a --server-args="-screen 0 1280x1024x24" yarn vitest run --config vitest.e2e.workspace.ts
@@ -224,12 +224,12 @@ jobs:
       pull-requests: write
     steps:
       - name: Git checkout
-        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # 6.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # 7.0.1
       - name: Setup Node.js
         uses: ./.github/actions/node-setup
       - run: yarn install --immutable
       - name: Download size reports
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # 7.0.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # 8.0.2
         with:
           pattern: size-report-*
           merge-multiple: true
@@ -249,7 +249,7 @@ jobs:
     if: "!contains(github.event.head_commit.message, '[skip ci]')"
     steps:
       - name: Git checkout
-        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # 6.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # 7.0.1
       - name: Setup tauri for linux
         uses: ./.github/actions/tauri-linux-setup
       - name: Setup Rust
@@ -276,7 +276,7 @@ jobs:
     runs-on: ${{ matrix.settings.host }}
     steps:
       - name: Git checkout
-        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # 6.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # 7.0.1
       - name: Setup tauri for linux
         if: ${{ matrix.settings.host == 'ubuntu-latest' }}
         uses: ./.github/actions/tauri-linux-setup
@@ -308,7 +308,7 @@ jobs:
     if: "!contains(github.event.head_commit.message, '[skip ci]')"
     steps:
       - name: Git checkout
-        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # 6.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # 7.0.1
       - name: Setup tauri for linux
         uses: ./.github/actions/tauri-linux-setup
       - name: Setup Node.js
@@ -316,7 +316,7 @@ jobs:
       - name: Setup Rust
         uses: ./.github/actions/rust-setup
       - name: Setup Deno
-        uses: jdx/mise-action@1648a7812b9aeae629881980618f079932869151 # 4.0.1
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # 5.5.0
         with:
           install_args: "deno"
       - run: yarn install --immutable
@@ -334,7 +334,7 @@ jobs:
     if: "!contains(github.event.head_commit.message, '[skip ci]')"
     steps:
       - name: Git checkout
-        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # 6.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # 7.0.1
       - name: Setup Node.js
         uses: ./.github/actions/node-setup
       - run: yarn install --immutable
@@ -345,7 +345,7 @@ jobs:
     if: "!contains(github.event.head_commit.message, '[skip ci]')"
     steps:
       - name: Git checkout
-        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # 6.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # 7.0.1
       - name: Setup Node.js
         uses: ./.github/actions/node-setup
       - run: yarn install --immutable
