@@ -10,6 +10,10 @@ use std::collections::HashMap;
 
 pub const DEFAULT_CHUNK_SIZE: u32 = 64 * 1024;
 
+/// The largest chunk size: an lz4 block of a chunk this size, even one that does not compress,
+/// still has a length that fits in the `u32` the index records it in.
+pub const MAX_CHUNK_SIZE: u32 = 1 << 31;
+
 #[derive(Debug, PartialEq, Clone)]
 pub struct BundleEntry {
   data: Vec<u8>,
@@ -30,7 +34,9 @@ impl BundleEntry {
     chunk_size: Option<u32>,
   ) -> Self {
     let content_length = data.len() as u64;
-    let chunk_size = chunk_size.unwrap_or(DEFAULT_CHUNK_SIZE).max(1);
+    let chunk_size = chunk_size
+      .unwrap_or(DEFAULT_CHUNK_SIZE)
+      .clamp(1, MAX_CHUNK_SIZE);
     let (data, chunks) = match compression {
       Compression::Lz4 => {
         let mut compressed = Vec::new();
@@ -262,5 +268,28 @@ impl BundleBuilder {
       }
     }
     data
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn chunk_size_is_clamped() {
+    let entry = |chunk_size| {
+      BundleEntry::new(
+        b"abc",
+        Compression::Lz4,
+        "text/plain",
+        None,
+        Some(chunk_size),
+      )
+    };
+    assert_eq!(entry(0).chunk_size(), 1);
+    assert_eq!(entry(1024).chunk_size(), 1024);
+    // An lz4 block of a larger chunk could be longer than the u32 its length is stored in.
+    assert_eq!(entry(u32::MAX).chunk_size(), MAX_CHUNK_SIZE);
+    assert!(lz4_flex::block::get_maximum_output_size(MAX_CHUNK_SIZE as usize) <= u32::MAX as usize);
   }
 }

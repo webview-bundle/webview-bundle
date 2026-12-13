@@ -138,7 +138,7 @@ impl BundleProtocolHandler {
         inner = inner.set_path_resolver(path_resolver.into());
       }
       if let Some(part_size) = options.part_size {
-        inner = inner.set_part_size(part_size as usize);
+        inner = inner.set_part_size(usize::try_from(part_size).unwrap_or(usize::MAX));
       }
       inner = inner.set_max_range_length(options.max_range_length);
     }

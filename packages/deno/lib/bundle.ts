@@ -367,22 +367,30 @@ export class EntryStream {
     return requireHandle(this.#ptr, 'EntryStream');
   }
 
-  #enqueue<T>(call: () => Promise<T>): Promise<T> {
-    const result = this.#pending.then(call);
+  /** Queues `call` after the calls before it, with the handle as it is now: a call made before
+   * `free()` still runs, and `free()` waits for it. */
+  #enqueue<T>(call: (handle: Deno.PointerValue) => Promise<T>): Promise<T> {
+    let handle: Deno.PointerValue;
+    try {
+      handle = this.#handle;
+    } catch (error) {
+      return Promise.reject(error);
+    }
+    const result = this.#pending.then(() => call(handle));
     this.#pending = result.catch(() => {});
     return result;
   }
 
   remaining(): Promise<number> {
-    return this.#enqueue(() =>
-      readJsonAsync(getLib().symbols.wvb_entry_stream_remaining(this.#handle))
+    return this.#enqueue(handle =>
+      readJsonAsync(getLib().symbols.wvb_entry_stream_remaining(handle))
     );
   }
 
   nextPart(): Promise<Uint8Array<ArrayBuffer> | null> {
-    return this.#enqueue(async () => {
+    return this.#enqueue(async handle => {
       const lib = getLib();
-      const ptr = await lib.symbols.wvb_entry_stream_next_part(this.#handle);
+      const ptr = await lib.symbols.wvb_entry_stream_next_part(handle);
       const { json, body } = readResult(lib, ptr);
       return JSON.parse(json) === null ? null : body;
     });
@@ -393,7 +401,8 @@ export class EntryStream {
     if (ptr === null) {
       return;
     }
-    // A call may be running on a worker thread with the handle, so it's freed once that is over.
+    // The calls queued before this may still run on a worker thread with the handle, so it's freed
+    // once they are over.
     this.#ptr = null;
     this.#pending = this.#pending.then(() => getLib().symbols.wvb_entry_stream_free(ptr));
   }

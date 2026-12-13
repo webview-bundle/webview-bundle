@@ -44,19 +44,24 @@ describe('builder', () => {
     ).not.toThrowError();
   });
 
-  // The seed is part of the checksum, so it must reach the writer rather than be dropped.
-  it('the data checksum seed reaches the written entry', () => {
-    // The written bytes differ only by the chunk checksums of the entry.
-    const checksumWithSeed = (seed?: number) => {
+  // The seed is part of the checksum, so it must reach the writer rather than be dropped. Reading
+  // with a matching or mismatched seed is checked in source.spec.ts.
+  it('the data checksum seed reaches the chunk checksums only', () => {
+    const write = (seed?: number) => {
       const builder = new BundleBuilder('v1');
       builder.insertEntry('/index.js', INDEX_JS_BUF);
-      const options = seed == null ? undefined : { dataChecksum: { seed } };
-      return writeBundleIntoBuffer(builder.build(options)).toString('hex');
+      const bundle = builder.build(seed == null ? undefined : { dataChecksum: { seed } });
+      const bytes = writeBundleIntoBuffer(bundle);
+      const dataOffset = Number(bundle.descriptor().header().indexEndOffset());
+      return { head: bytes.subarray(0, dataOffset), data: bytes.subarray(dataOffset) };
     };
 
-    expect(checksumWithSeed(3)).toBe(checksumWithSeed(3));
-    expect(checksumWithSeed(3)).not.toBe(checksumWithSeed());
-    expect(checksumWithSeed(7)).not.toBe(checksumWithSeed(3));
+    const seeded = write(3);
+    // Header and index (with their own checksums) do not change, the data section does.
+    expect(seeded.head).toEqual(write().head);
+    expect(seeded.data).not.toEqual(write().data);
+    expect(seeded.data).not.toEqual(write(7).data);
+    expect(seeded.data).toEqual(write(3).data);
   });
 });
 

@@ -352,6 +352,9 @@ impl BundleProtocolConfig {
     self
   }
 
+  /// Caps the length of a range response (default: 1 MiB; `None` for no cap). A Tauri
+  /// response holds its whole body in memory, so an uncapped range of a large video is read at
+  /// once.
   pub fn max_range_length(mut self, max_range_length: Option<u64>) -> Self {
     self.max_range_length = max_range_length;
     self

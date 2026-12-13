@@ -636,6 +636,21 @@ Deno.test('LoadedDescriptor streams an entry in parts', async () => {
   assertEquals(await loaded.streamData('/nope'), null);
 });
 
+Deno.test('EntryStream finishes the reads asked for before free', async () => {
+  using source = testSource();
+  using loaded = await source.load('app');
+  const data = await loaded.getData('/build.png');
+  const stream = await loaded.streamData('/build.png');
+  assert(stream != null, 'the entry exists');
+  const remaining = stream.remaining();
+  const part = stream.nextPart();
+  stream.free();
+  assertEquals(await remaining, data?.length);
+  assertEquals(await part, data);
+  const error = await assertRejects(() => stream.nextPart(), WebviewBundleError);
+  assertEquals(error.code, 'null_handle');
+});
+
 Deno.test('EntryStream ends at a corrupted chunk', async () => {
   const chunkSize = 64 * 1024;
   using dir = tempDir('wvb-deno-corrupted-');

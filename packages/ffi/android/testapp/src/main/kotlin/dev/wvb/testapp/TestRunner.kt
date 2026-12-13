@@ -251,13 +251,20 @@ class TestRunner(private val context: Context) {
                     HttpMethod.GET, "https://app.wvb/video.mp4", mapOf("range" to "bytes=0-9,2999990-2999999"),
                 )
                 check(multi.status() == 206.toUShort()) { "multi status=${multi.status()}" }
-                check(multi.headers()["content-type"]?.startsWith("multipart/byteranges") == true) { "not multipart" }
+                val boundary = multi.headers()["content-type"]?.removePrefix("multipart/byteranges; boundary=")
+                check(boundary != null && boundary != multi.headers()["content-type"]) { "not multipart" }
                 // Each range is streamed as its own part, so read past `chunk()`.
                 val body = multi.bytes()
+                var expected = ByteArray(0)
                 for ((start, end) in listOf(0 to 9, 2_999_990 to 2_999_999)) {
-                    val part = "content-range: bytes $start-$end/${media.size}\r\n\r\n".toByteArray() +
-                        media.copyOfRange(start, end + 1)
-                    check(indexOf(body, part) >= 0) { "missing part $start-$end" }
+                    expected += ("\r\n--$boundary\r\ncontent-type: video/mp4\r\n" +
+                        "content-range: bytes $start-$end/${media.size}\r\n\r\n").toByteArray()
+                    expected += media.copyOfRange(start, end + 1)
+                }
+                expected += "\r\n--$boundary--\r\n".toByteArray()
+                check(body.contentEquals(expected)) { "multipart body mismatch (${body.size} bytes)" }
+                check(multi.headers()["content-length"] == "${body.size}") {
+                    "content-length=${multi.headers()["content-length"]}, body=${body.size}"
                 }
                 val unsatisfiable = handler.handle(
                     HttpMethod.GET, "https://app.wvb/video.mp4", mapOf("range" to "bytes=${media.size}-"),
@@ -394,16 +401,6 @@ class TestRunner(private val context: Context) {
         } finally {
             root.deleteRecursively()
         }
-    }
-
-    private fun indexOf(haystack: ByteArray, needle: ByteArray): Int {
-        outer@ for (i in 0..haystack.size - needle.size) {
-            for (j in needle.indices) {
-                if (haystack[i + j] != needle[j]) continue@outer
-            }
-            return i
-        }
-        return -1
     }
 
     private suspend fun withSource(block: suspend (Source) -> Unit) {

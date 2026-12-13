@@ -250,13 +250,22 @@ final class TestRunner: ObservableObject {
                 let multi = try await handler.handle(
                     method: .get, uri: "https://app.wvb/video.mp4", headers: ["range": "bytes=0-9,2999990-2999999"])
                 guard multi.status() == 206 else { throw Fail("multi status=\(multi.status())") }
-                guard multi.headers()["content-type"]?.hasPrefix("multipart/byteranges") == true else { throw Fail("not multipart") }
+                let prefix = "multipart/byteranges; boundary="
+                guard let contentType = multi.headers()["content-type"], contentType.hasPrefix(prefix) else {
+                    throw Fail("not multipart")
+                }
+                let boundary = contentType.dropFirst(prefix.count)
                 // Each range is streamed as its own part, so read past `chunk()`.
                 let body = try await multi.bytes()
+                var expected = Data()
                 for (start, end) in [(0, 9), (2_999_990, 2_999_999)] {
-                    var part = Data("content-range: bytes \(start)-\(end)/\(media.count)\r\n\r\n".utf8)
-                    part.append(media.subdata(in: start..<(end + 1)))
-                    guard body.range(of: part) != nil else { throw Fail("missing part \(start)-\(end)") }
+                    expected.append(Data("\r\n--\(boundary)\r\ncontent-type: video/mp4\r\ncontent-range: bytes \(start)-\(end)/\(media.count)\r\n\r\n".utf8))
+                    expected.append(media.subdata(in: start..<(end + 1)))
+                }
+                expected.append(Data("\r\n--\(boundary)--\r\n".utf8))
+                guard body == expected else { throw Fail("multipart body mismatch (\(body.count) bytes)") }
+                guard multi.headers()["content-length"] == "\(body.count)" else {
+                    throw Fail("content-length=\(multi.headers()["content-length"] ?? "nil"), body=\(body.count)")
                 }
                 let unsatisfiable = try await handler.handle(
                     method: .get, uri: "https://app.wvb/video.mp4", headers: ["range": "bytes=\(media.count)-"])

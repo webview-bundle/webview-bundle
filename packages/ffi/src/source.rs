@@ -364,7 +364,9 @@ impl LoadedDescriptor {
     part_size: Option<u64>,
   ) -> Result<Option<Arc<EntryStream>>, crate::Error> {
     let stream = self.inner.stream_data(&path, range.map(Into::into)).await?;
-    let part_size = part_size.map_or(wvb::DEFAULT_STREAM_PART_SIZE, |x| x as usize);
+    let part_size = part_size.map_or(wvb::DEFAULT_STREAM_PART_SIZE, |x| {
+      usize::try_from(x).unwrap_or(usize::MAX)
+    });
     Ok(stream.map(|x| {
       Arc::new(EntryStream {
         inner: Mutex::new(Some(x.set_part_size(part_size))),

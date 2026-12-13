@@ -370,6 +370,28 @@ describe('source', () => {
     expect(await loaded.getData('/app.js')).toEqual(Buffer.from('console.log("app");', 'utf8'));
   });
 
+  it('reads entries only with the data checksum seed they were written with', async () => {
+    const builder = new BundleBuilder();
+    builder.insertEntry('/index.html', Buffer.from('<h1>seeded</h1>', 'utf8'));
+    const data = Buffer.from(writeBundleIntoBuffer(builder.build({ dataChecksum: { seed: 3 } })));
+    await fs.mkdir(path.join(builtinDir, 'app'), { recursive: true });
+    await fs.writeFile(path.join(builtinDir, 'app', '1.0.0.wvb'), data);
+    await fs.writeFile(
+      path.join(builtinDir, 'manifest.json'),
+      JSON.stringify({
+        manifestVersion: 1,
+        bundles: { app: { versions: { '1.0.0': {} }, currentVersion: '1.0.0' } },
+      })
+    );
+
+    const seeded = await makeSource({ dataRead: { checksum: { seed: 3 } } }).load('app');
+    expect(await seeded.getData('/index.html')).toEqual(Buffer.from('<h1>seeded</h1>', 'utf8'));
+
+    const unseeded = await makeSource().load('app');
+    const error = await unseeded.getData('/index.html').catch(e => e);
+    expect(errorCode(error)).toBe<ErrorCode>('core.checksum_mismatch');
+  });
+
   it('does not verify entry checksums when dataRead.checksum.verify is false', async () => {
     const source = makeSource({ dataRead: { checksum: { verify: false } } });
     await install(source, '1.0.0', '<h1>v1</h1>');

@@ -427,18 +427,21 @@ class ResponseStream {
   }
 
   next(): Promise<Uint8Array<ArrayBuffer> | null> {
-    const part = this.#pending.then(() => this.#read());
+    // The handle as it is now: a read asked for before `close()` still runs, and `close()` waits
+    // for it.
+    const ptr = this.#ptr;
+    const part = this.#pending.then(() => this.#read(ptr));
     this.#pending = part.catch(() => {});
     return part;
   }
 
-  async #read(): Promise<Uint8Array<ArrayBuffer> | null> {
-    if (this.#ptr === null) {
+  async #read(ptr: Deno.PointerValue): Promise<Uint8Array<ArrayBuffer> | null> {
+    if (ptr === null) {
       return null;
     }
     const l = getLib();
     try {
-      const { json, body } = readResult(l, await l.symbols.wvb_response_stream_next(this.#ptr));
+      const { json, body } = readResult(l, await l.symbols.wvb_response_stream_next(ptr));
       if (JSON.parse(json) === null) {
         this.close();
         return null;
@@ -455,8 +458,8 @@ class ResponseStream {
     if (ptr === null) {
       return;
     }
-    // No read starts after this, but one may be running on a worker thread with the handle, so
-    // it's freed once that read is over.
+    // The reads asked for before this may still run on a worker thread with the handle, so it's
+    // freed once they are over.
     this.#ptr = null;
     responseStreams.unregister(this);
     this.#pending = this.#pending.then(() => getLib().symbols.wvb_response_stream_free(ptr));

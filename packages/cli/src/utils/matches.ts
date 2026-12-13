@@ -15,12 +15,18 @@ export function isPatternMatches(
       }
     }
 
-    if (isRegExp(pattern)) {
-      const matches = coerceArray(input).some(x => pattern.test(x));
-      if (matches) {
-        return true;
-      }
+    if (isRegExp(pattern) && coerceArray(input).some(x => testRegExp(pattern, x))) {
+      return true;
     }
   }
   return false;
+}
+
+/** `pattern.test(input)` from the start of `input`: a global or sticky RegExp otherwise goes on
+ * from where its last match ended, so it would match every other file. */
+function testRegExp(pattern: RegExp, input: string): boolean {
+  pattern.lastIndex = 0;
+  const matched = pattern.test(input);
+  pattern.lastIndex = 0;
+  return matched;
 }

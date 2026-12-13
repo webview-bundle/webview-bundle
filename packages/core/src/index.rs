@@ -206,7 +206,9 @@ fn decode_headers(d: &mut Decoder<'_>) -> Result<HeaderMap, minicbor::decode::Er
   let len = d
     .array()?
     .ok_or_else(|| minicbor::decode::Error::message("headers mut be a array"))?;
-  let mut headers = HeaderMap::with_capacity(len as usize);
+  // The length comes from the bundle, so it only sizes the allocation up to a sane bound (and
+  // `HeaderMap::with_capacity` panics past 32768).
+  let mut headers = HeaderMap::with_capacity(len.min(1 << 6) as usize);
   for _ in 0..len {
     if d.array()? != Some(2) {
       return Err(minicbor::decode::Error::message(
@@ -290,7 +292,8 @@ impl<'b, C> minicbor::Decode<'b, C> for IndexEntryMap {
     let len = d
       .map()?
       .ok_or_else(|| minicbor::decode::Error::message("index entry must be a map"))?;
-    let mut map = HashMap::with_capacity(len as usize);
+    // The length comes from the bundle, so it only sizes the allocation up to a sane bound.
+    let mut map = HashMap::with_capacity(len.min(1 << 16) as usize);
     for _ in 0..len {
       let path = d.str()?.to_string();
       map.insert(path, IndexEntry::decode(d, _ctx)?);
