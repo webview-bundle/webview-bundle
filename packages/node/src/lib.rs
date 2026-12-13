@@ -12,6 +12,8 @@
 pub mod bundle;
 /// Cancellation primitives for long-running native operations.
 pub mod cancellation;
+/// How bundle entry data is stored.
+pub mod compression;
 /// Constants shared with the core bundle format and update protocol.
 pub mod consts;
 mod error;

@@ -1,15 +1,15 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { HeadersConfig, IgnoreConfig } from '@wvb/config';
-import { type Bundle, BundleBuilder, writeBundle } from '@wvb/node';
+import type { CompressionConfig, HeadersConfig, IgnoreConfig } from '@wvb/config';
+import { type Bundle, BundleBuilder, type Compression, writeBundle } from '@wvb/node';
 import { filterAsync, isNotNil } from 'es-toolkit';
-import { isRegExp } from 'es-toolkit/predicate';
 import pm from 'picomatch';
 import { glob } from 'tinyglobby';
 import { c } from '../console.js';
 import { formatByteLength } from '../format.js';
 import { pathExists, toAbsolutePath, withWvbExtension } from '../fs.js';
 import { isLogLevelAtLeast, type Logger, type LogLevel } from '../log.js';
+import { isPatternMatches } from '../utils/matches.js';
 import { ApiError } from './error.js';
 
 export interface PackParams {
@@ -21,6 +21,7 @@ export interface PackParams {
   outFile: string;
   ignores?: IgnoreConfig[];
   headers?: HeadersConfig[];
+  compression?: CompressionConfig[];
   write?: boolean;
   overwrite?: boolean;
   cwd?: string;
@@ -42,6 +43,7 @@ export async function pack(params: PackParams): Promise<PackResult> {
     outFile: outFileInput,
     ignores,
     headers,
+    compression: compressionConfig,
     write = true,
     overwrite = true,
     cwd = process.cwd(),
@@ -72,24 +74,33 @@ export async function pack(params: PackParams): Promise<PackResult> {
     throw new ApiError(message);
   }
   logger?.info(`Target ${files.length} files:`);
+
   const builder = new BundleBuilder();
   const headersInput = headers?.filter(isNotNil);
+  const compressionInput = [...(compressionConfig ?? [])];
+  compressionInput.unshift('lz4');
+
   for (const file of files) {
     const filepath = path.join(srcDir, file);
     const data = await fs.readFile(filepath);
     logger?.info(`- ${c.info(file)} ${c.bytes(formatByteLength(data.byteLength))}`);
 
-    const headers = headersInput != null ? await getHeaders(file, headersInput) : undefined;
-    builder.insertEntry(withSlash(file), data, undefined, headers);
+    const headers =
+      headersInput != null ? await resolveHeadersConfig(file, headersInput) : undefined;
+    const compression = await resolveCompressionConfig(file, compressionInput);
+
+    builder.insertEntry(withSlash(file), data, undefined, headers, compression);
   }
 
   const outFilePath = withWvbExtension(toAbsolutePath(outFileInput, cwd));
   const displayOutFile = path.relative(cwd, outFilePath);
 
   const bundle = builder.build();
+
   if (!write) {
     return { outFilePath, bundle };
   }
+
   if (!overwrite) {
     if (await pathExists(outFilePath)) {
       const message = `Outfile already exists: ${c.bold(c.error(displayOutFile))}`;
@@ -97,11 +108,13 @@ export async function pack(params: PackParams): Promise<PackResult> {
       throw new ApiError(message);
     }
   }
+
   await fs.mkdir(path.dirname(outFilePath), { recursive: true });
   const size = await writeBundle(bundle, outFilePath);
   logger?.info(
     `Output: ${c.bold(c.success(displayOutFile))} ${c.bytes(formatByteLength(Number(size)))}`
   );
+
   return { outFilePath, bundle };
 }
 
@@ -111,26 +124,19 @@ async function isFileIgnored(file: string, ignoreInputs: IgnoreConfig[]): Promis
   }
   for (const ignoreInput of ignoreInputs) {
     if (typeof ignoreInput === 'function') {
-      return await ignoreInput(file);
-    }
-    if (Array.isArray(ignoreInput)) {
-      for (const ignore of ignoreInput) {
-        if (typeof ignore === 'string') {
-          if (pm.isMatch(file, ignore)) {
-            return true;
-          }
-        } else if (isRegExp(ignore)) {
-          if (ignore.test(file)) {
-            return true;
-          }
-        }
+      if (await ignoreInput(file)) {
+        return true;
       }
+      continue;
+    }
+    if (Array.isArray(ignoreInput) && isPatternMatches(ignoreInput, file)) {
+      return true;
     }
   }
   return false;
 }
 
-async function getHeaders(
+async function resolveHeadersConfig(
   file: string,
   headerInputs: HeadersConfig[]
 ): Promise<Record<string, string> | undefined> {
@@ -164,6 +170,44 @@ async function getHeaders(
     return undefined;
   }
   return Object.fromEntries(entries);
+}
+
+async function resolveCompressionConfig(
+  file: string,
+  compressionInput: CompressionConfig[]
+): Promise<Compression | undefined> {
+  // Last config will be overwritten.
+  const compressions = [...compressionInput].reverse();
+
+  for (const compression of compressions) {
+    if (typeof compression === 'function') {
+      const result = await compression(file);
+      if (result != null) {
+        return result;
+      }
+      continue;
+    }
+    if (Array.isArray(compression)) {
+      const target = compression.findLast(x => isPatternMatches(x[0], file));
+      if (target != null) {
+        return target[1];
+      }
+      continue;
+    }
+    if (typeof compression === 'object') {
+      const target = Object.entries(compression).findLast(([x]) => isPatternMatches(x, file));
+      if (target != null) {
+        return target[1];
+      }
+      continue;
+    }
+
+    if (compression != null) {
+      return compression;
+    }
+  }
+
+  return undefined;
 }
 
 function withSlash(file: string): string {

@@ -1,8 +1,16 @@
+import type { Compression } from '@wvb/node';
+
 export type IgnoreConfig = Array<string | RegExp> | ((file: string) => boolean | Promise<boolean>);
 export type HeadersConfig =
   | Record<string, HeadersInit>
   | Array<[string, HeadersInit]>
   | ((file: string) => HeadersInit | null | undefined | Promise<HeadersInit | null | undefined>);
+
+export type CompressionConfig =
+  | Compression
+  | Record<string, Compression>
+  | Array<[string | RegExp, Compression]>
+  | ((file: string) => Compression | Promise<Compression> | null | undefined);
 
 /**
  * Webview Bundle pack config.
@@ -48,4 +56,10 @@ export interface PackConfig {
    * }
    */
   headers?: HeadersConfig;
+  /**
+   * Compression option for each file in the Webview Bundle.
+   *
+   * @default 'lz4'
+   */
+  compression?: CompressionConfig;
 }

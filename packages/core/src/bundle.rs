@@ -4,15 +4,16 @@ use crate::header::{Header, HeaderReadOptions, HeaderReader, HeaderWriter};
 use crate::index::{Index, IndexEntry, IndexReadOptions, IndexReader, IndexWriter};
 use crate::reader::Reader;
 use crate::writer::Writer;
-use lz4_flex::decompress_size_prepended;
 use std::io::{Cursor, Read, Seek, SeekFrom, Write};
+#[cfg(feature = "async")]
+use std::ops::RangeInclusive;
 
-use crate::ChecksumReadOptions;
 #[cfg(feature = "async")]
 use crate::{
   AsyncHeaderReader, AsyncHeaderWriter, AsyncIndexReader, AsyncIndexWriter, AsyncReader,
   AsyncWriter,
 };
+use crate::{ChecksumReadOptions, Compression};
 #[cfg(feature = "async")]
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeek, AsyncSeekExt, AsyncWrite, AsyncWriteExt};
 
@@ -104,23 +105,6 @@ impl BundleDescriptor {
     Ok(Some(data))
   }
 
-  /// Reads the checksum of file data from the bundle.
-  ///
-  /// Returns `None` if the path doesn't exist in the bundle.
-  pub fn get_data_checksum<R: Read + Seek>(
-    &self,
-    reader: R,
-    path: &str,
-  ) -> crate::Result<Option<u32>> {
-    if !self.index.contains_path(path) {
-      return Ok(None);
-    }
-    let entry = self.index.get_entry(path).unwrap();
-    let mut reader = BundleDataReader::new(reader, self.header.index_end_offset());
-    let checksum = reader.read_entry_checksum(entry)?;
-    Ok(Some(checksum))
-  }
-
   /// Asynchronously reads the data from the bundle.
   ///
   /// Returns `None` if the path doesn't exist in the bundle.
@@ -156,22 +140,75 @@ impl BundleDescriptor {
     Ok(Some(data))
   }
 
-  /// Asynchronously reads the checksum of file data from the bundle.
+  /// Asynchronously reads byte ranges of the file data, returning the bytes of each range in
+  /// order. Each range is an inclusive byte range of the original data, within
+  /// `0..content_length`.
   ///
   /// Returns `None` if the path doesn't exist in the bundle.
   #[cfg(feature = "async")]
-  pub async fn async_get_data_checksum<R: AsyncRead + AsyncSeek + Unpin>(
+  pub async fn async_get_data_ranges<R: AsyncRead + AsyncSeek + Unpin>(
     &self,
     reader: R,
     path: &str,
-  ) -> crate::Result<Option<u32>> {
-    if !self.index.contains_path(path) {
+    ranges: &[RangeInclusive<u64>],
+  ) -> crate::Result<Option<Vec<Vec<u8>>>> {
+    self
+      .async_get_data_ranges_with_options(reader, path, ranges, DataReadOptions::default())
+      .await
+  }
+
+  /// Asynchronously reads byte ranges of the file data with options. See
+  /// [`async_get_data_ranges`](Self::async_get_data_ranges).
+  #[cfg(feature = "async")]
+  pub async fn async_get_data_ranges_with_options<R: AsyncRead + AsyncSeek + Unpin>(
+    &self,
+    reader: R,
+    path: &str,
+    ranges: &[RangeInclusive<u64>],
+    options: DataReadOptions,
+  ) -> crate::Result<Option<Vec<Vec<u8>>>> {
+    let Some(entry) = self.index.get_entry(path) else {
       return Ok(None);
-    }
-    let entry = self.index.get_entry(path).unwrap();
-    let mut reader = AsyncBundleDataReader::new(reader, self.header.index_end_offset());
-    let data = reader.read_entry_checksum(entry).await?;
+    };
+    let mut reader =
+      AsyncBundleDataReader::new_with_options(reader, self.header.index_end_offset(), options);
+    let data = reader.read_entry_data_ranges(entry, ranges).await?;
     Ok(Some(data))
+  }
+
+  /// Streams the file data, or the `range` of it, from `reader` one part at a time.
+  ///
+  /// Returns `None` if the path doesn't exist in the bundle.
+  #[cfg(feature = "async")]
+  pub fn async_stream_data<R: AsyncRead + AsyncSeek + Unpin>(
+    &self,
+    reader: R,
+    path: &str,
+    range: Option<RangeInclusive<u64>>,
+  ) -> crate::Result<Option<EntryStream<R>>> {
+    self.async_stream_data_with_options(reader, path, range, DataReadOptions::default())
+  }
+
+  /// Streams the file data with options. See [`async_stream_data`](Self::async_stream_data).
+  #[cfg(feature = "async")]
+  pub fn async_stream_data_with_options<R: AsyncRead + AsyncSeek + Unpin>(
+    &self,
+    reader: R,
+    path: &str,
+    range: Option<RangeInclusive<u64>>,
+    options: DataReadOptions,
+  ) -> crate::Result<Option<EntryStream<R>>> {
+    let Some(entry) = self.index.get_entry(path) else {
+      return Ok(None);
+    };
+    EntryStream::new(
+      reader,
+      self.header.index_end_offset(),
+      entry,
+      range,
+      options,
+    )
+    .map(Some)
   }
 }
 
@@ -214,12 +251,12 @@ impl Bundle {
   /// # Example
   ///
   /// ```
-  /// use wvb::{Bundle, BundleEntry};
+  /// use wvb::{Bundle, BundleEntry, Compression};
   ///
   /// let mut builder = Bundle::builder();
   /// builder.insert_entry(
   ///     "/index.html",
-  ///     BundleEntry::new(b"<html></html>", "text/html", None),
+  ///     BundleEntry::new(b"<html></html>", Compression::Lz4, "text/html", None, None),
   /// );
   /// let bundle = builder.build().unwrap();
   /// ```
@@ -246,9 +283,9 @@ impl Bundle {
   /// # Example
   ///
   /// ```
-  /// # use wvb::{Bundle, BundleEntry};
+  /// # use wvb::{Bundle, BundleEntry, Compression};
   /// let mut builder = Bundle::builder();
-  /// builder.insert_entry("/test.txt", BundleEntry::new(b"hello", "text/plain", None));
+  /// builder.insert_entry("/test.txt", BundleEntry::new(b"hello", Compression::Lz4, "text/plain", None, None));
   /// let bundle = builder.build().unwrap();
   ///
   /// let data = bundle.get_data("/test.txt").unwrap().unwrap();
@@ -275,52 +312,312 @@ impl Bundle {
     let data = reader.read_entry_data(entry)?;
     Ok(Some(data))
   }
+}
 
-  /// Retrieves the checksum of file data by path.
-  ///
-  /// Returns `None` if the path doesn't exist in the bundle.
-  pub fn get_data_checksum(&self, path: &str) -> crate::Result<Option<u32>> {
-    if !self.descriptor.index.contains_path(path) {
-      return Ok(None);
-    }
-    let entry = self.descriptor.index.get_entry(path).unwrap();
-    let mut reader = BundleDataReader::new(Cursor::new(&self.data), 0);
-    let checksum = reader.read_entry_checksum(entry)?;
-    Ok(Some(checksum))
+#[cfg(feature = "async")]
+const READ_BUFFER: usize = 1024 * 1024;
+
+#[cfg(feature = "async")]
+pub const DEFAULT_STREAM_PART_SIZE: usize = 1024 * 1024;
+
+#[derive(Debug, Clone, Copy)]
+struct Chunk {
+  /// Offset of the stored chunk within the entry's data, counting the checksums before it.
+  // Only read by the async readers.
+  #[cfg_attr(not(feature = "async"), allow(dead_code))]
+  offset: u64,
+  /// Stored length, without the checksum.
+  len: usize,
+  /// Offset of the chunk within the original data.
+  start: u64,
+  /// Original length.
+  decoded_len: usize,
+}
+
+impl Chunk {
+  /// The chunk's original bytes within `data`, the entry's original data.
+  fn of<'a>(&self, data: &'a mut [u8]) -> &'a mut [u8] {
+    &mut data[self.start as usize..self.start as usize + self.decoded_len]
   }
 }
 
-fn read_entry(entry: &IndexEntry, options: &DataReadOptions) -> (u64, Vec<u8>) {
-  let len = entry.len() as usize;
-  // When the checksum is to be verified the buffer also covers the 4-byte checksum.
-  let len = match options.checksum.verify {
-    true => len + CHECKSUM_LEN,
-    false => len,
-  };
-  (entry.offset(), vec![0u8; len])
-}
-
-fn parse_entry(
-  buf: &[u8],
-  entry: &IndexEntry,
-  options: &DataReadOptions,
-) -> crate::Result<Vec<u8>> {
-  let data = match options.checksum.verify {
-    true => {
-      let (data, checksum) = buf.split_at(entry.len() as usize);
-      if make_checksum(options.checksum.seed, data) != parse_checksum(checksum) {
-        return Err(crate::Error::ChecksumMismatch);
-      }
-      data
+fn entry_chunks(entry: &IndexEntry) -> crate::Result<Vec<Chunk>> {
+  let invalid = |message: &'static str| Err(crate::Error::compression_decode(message));
+  let content_length = entry.content_length();
+  if content_length == 0 {
+    if !entry.is_empty() || !entry.chunks().is_empty() {
+      return invalid("chunks do not match the content length");
     }
-    false => buf,
-  };
-  let decompressed = decompress_size_prepended(data)?;
-  Ok(decompressed)
+    return Ok(Vec::new());
+  }
+  let chunk_size = entry.chunk_size() as u64;
+  if chunk_size == 0 {
+    return invalid("chunk size should not be 0");
+  }
+  let count = content_length.div_ceil(chunk_size);
+  if entry.chunks().len() as u64 != count {
+    return invalid("chunks do not match the content length");
+  }
+  let mut chunks = Vec::with_capacity(count as usize);
+  let (mut offset, mut stored) = (0u64, 0u64);
+  for (i, &len) in entry.chunks().iter().enumerate() {
+    let start = i as u64 * chunk_size;
+    let decoded_len = chunk_size.min(content_length - start) as usize;
+    let len = len as usize;
+    if entry.compression() == Compression::No && len != decoded_len {
+      return invalid("chunks do not match the content length");
+    }
+    chunks.push(Chunk {
+      offset,
+      len,
+      start,
+      decoded_len,
+    });
+    offset += (len + CHECKSUM_LEN) as u64;
+    stored += len as u64;
+  }
+  if stored != entry.len() {
+    return invalid("chunks do not match the stored length");
+  }
+  Ok(chunks)
 }
 
-fn read_entry_checksum(entry: &IndexEntry) -> (u64, [u8; CHECKSUM_LEN]) {
-  (entry.offset() + entry.len(), [0u8; CHECKSUM_LEN])
+fn verify_chunk_bytes(
+  stored: &[u8],
+  checksum: &[u8],
+  options: &DataReadOptions,
+) -> crate::Result<()> {
+  if options.checksum.verify
+    && make_checksum(options.checksum.seed, stored) != parse_checksum(checksum)
+  {
+    return Err(crate::Error::ChecksumMismatch);
+  }
+  Ok(())
+}
+
+fn decompress_chunk_bytes(input: &[u8], output: &mut [u8]) -> crate::Result<()> {
+  let decoded =
+    lz4_flex::block::decompress_into(input, output).map_err(crate::Error::compression_decode)?;
+  if decoded != output.len() {
+    return Err(crate::Error::compression_decode(
+      "chunk does not decode to its original length",
+    ));
+  }
+  Ok(())
+}
+
+fn read_chunk_bytes<R: Read>(
+  r: &mut R,
+  compression: Compression,
+  chunk: &Chunk,
+  buf: &mut Vec<u8>,
+  output: &mut [u8],
+  options: &DataReadOptions,
+) -> crate::Result<()> {
+  let mut checksum = [0u8; CHECKSUM_LEN];
+  match compression {
+    Compression::No => {
+      r.read_exact(output)?;
+      r.read_exact(&mut checksum)?;
+      verify_chunk_bytes(output, &checksum, options)
+    }
+    Compression::Lz4 => {
+      buf.resize(chunk.len, 0);
+      r.read_exact(buf)?;
+      r.read_exact(&mut checksum)?;
+      verify_chunk_bytes(buf, &checksum, options)?;
+      decompress_chunk_bytes(buf, output)
+    }
+  }
+}
+
+#[cfg(feature = "async")]
+async fn async_read_chunk_bytes<R: AsyncRead + Unpin>(
+  r: &mut R,
+  compression: Compression,
+  chunk: &Chunk,
+  buf: &mut Vec<u8>,
+  output: &mut [u8],
+  options: &DataReadOptions,
+) -> crate::Result<()> {
+  let mut checksum = [0u8; CHECKSUM_LEN];
+  match compression {
+    Compression::No => {
+      r.read_exact(output).await?;
+      r.read_exact(&mut checksum).await?;
+      verify_chunk_bytes(output, &checksum, options)
+    }
+    Compression::Lz4 => {
+      buf.resize(chunk.len, 0);
+      r.read_exact(buf).await?;
+      r.read_exact(&mut checksum).await?;
+      verify_chunk_bytes(buf, &checksum, options)?;
+      decompress_chunk_bytes(buf, output)
+    }
+  }
+}
+
+#[cfg(feature = "async")]
+fn check_range(entry: &IndexEntry, range: &RangeInclusive<u64>) -> crate::Result<()> {
+  let len = entry.content_length();
+  if range.start() > range.end() || *range.end() >= len {
+    return Err(crate::Error::Io(std::io::Error::new(
+      std::io::ErrorKind::InvalidInput,
+      format!(
+        "range {}-{} is out of the entry data of {len} bytes",
+        range.start(),
+        range.end()
+      ),
+    )));
+  }
+  Ok(())
+}
+
+#[cfg(feature = "async")]
+fn covered_chunks<'a>(
+  chunks: &'a [Chunk],
+  chunk_size: u32,
+  range: &RangeInclusive<u64>,
+) -> &'a [Chunk] {
+  let chunk_size = chunk_size as u64;
+  &chunks[(range.start() / chunk_size) as usize..=(range.end() / chunk_size) as usize]
+}
+
+/// Reads an entry's original data, or a range of it, one part (of about 1 MiB by default) at a
+/// time, so only about a part is held in memory regardless of the entry's size.
+///
+/// Each chunk is verified, per the [`DataReadOptions`], before any of its bytes are returned,
+/// so a corrupted entry fails with [`crate::Error::ChecksumMismatch`] instead of yielding its
+/// corrupted part.
+#[cfg(feature = "async")]
+pub struct EntryStream<R> {
+  r: tokio::io::BufReader<R>,
+  offset: u64,
+  compression: Compression,
+  chunks: Vec<Chunk>,
+  next_chunk: usize,
+  pos: u64,
+  end: u64,
+  started: bool,
+  options: DataReadOptions,
+  part_size: usize,
+  buf: Vec<u8>,
+}
+
+#[cfg(feature = "async")]
+impl<R: AsyncRead + AsyncSeek + Unpin> EntryStream<R> {
+  fn new(
+    r: R,
+    base_offset: u64,
+    entry: &IndexEntry,
+    range: Option<RangeInclusive<u64>>,
+    options: DataReadOptions,
+  ) -> crate::Result<Self> {
+    let (pos, end) = match &range {
+      Some(range) => {
+        check_range(entry, range)?;
+        (*range.start(), *range.end() + 1)
+      }
+      None => (0, entry.content_length()),
+    };
+    let chunks = entry_chunks(entry)?;
+    let next_chunk = match entry.chunk_size() {
+      0 => 0,
+      chunk_size => (pos / chunk_size as u64) as usize,
+    };
+    // The stored bytes of the chunks this stream reads, so that a small entry or range does not
+    // allocate the whole read buffer.
+    let last_chunk = match entry.chunk_size() {
+      0 => 0,
+      chunk_size => (end.saturating_sub(1) / chunk_size as u64) as usize,
+    };
+    let stored = match (chunks.get(next_chunk), chunks.get(last_chunk)) {
+      (Some(first), Some(last)) => {
+        (last.offset + (last.len + CHECKSUM_LEN) as u64 - first.offset) as usize
+      }
+      _ => 0,
+    };
+    Ok(Self {
+      r: tokio::io::BufReader::with_capacity(READ_BUFFER.min(stored.max(1)), r),
+      offset: base_offset + entry.offset(),
+      compression: entry.compression(),
+      chunks,
+      next_chunk,
+      pos,
+      end,
+      started: false,
+      options,
+      part_size: DEFAULT_STREAM_PART_SIZE,
+      buf: Vec::new(),
+    })
+  }
+
+  /// Sets the size of the parts [`Self::next_part`] returns, about (default:
+  /// [`DEFAULT_STREAM_PART_SIZE`]). A part ends at a chunk boundary, so it is rounded up to
+  /// one. Larger parts mean fewer calls for a consumer with a high per-call cost, at the cost of
+  /// holding more of the entry in memory at once.
+  pub fn set_part_size(mut self, part_size: usize) -> Self {
+    self.part_size = part_size.max(1);
+    self
+  }
+
+  pub fn remaining(&self) -> u64 {
+    self.end - self.pos
+  }
+
+  /// Returns the next part of the data, or `None` once it is fully read.
+  ///
+  /// The stream ends at the first error: `None` follows it.
+  pub async fn next_part(&mut self) -> crate::Result<Option<Vec<u8>>> {
+    let part = self.read_part().await;
+    if part.is_err() {
+      // A failed read stops partway through a chunk, so reading on would return the bytes after
+      // it in place of the next part.
+      self.pos = self.end;
+    }
+    part
+  }
+
+  async fn read_part(&mut self) -> crate::Result<Option<Vec<u8>>> {
+    if self.pos >= self.end {
+      return Ok(None);
+    }
+
+    if !self.started {
+      let offset = self.offset + self.chunks[self.next_chunk].offset;
+      self.r.seek(SeekFrom::Start(offset)).await?;
+      self.started = true;
+    }
+
+    // Chunks are read straight into the part until it holds about `part_size` bytes, so a
+    // consumer is not called once per (small) chunk.
+    let len = self.part_size.min((self.end - self.pos) as usize);
+    let mut part = Vec::with_capacity(len + self.chunks[self.next_chunk].decoded_len);
+
+    while part.len() < len {
+      let chunk = self.chunks[self.next_chunk];
+      let at = part.len();
+      part.resize(at + chunk.decoded_len, 0);
+      async_read_chunk_bytes(
+        &mut self.r,
+        self.compression,
+        &chunk,
+        &mut self.buf,
+        &mut part[at..],
+        &self.options,
+      )
+      .await?;
+      self.next_chunk += 1;
+      let pos = self.pos + at as u64;
+      let to = (self.end.min(chunk.start + chunk.decoded_len as u64) - chunk.start) as usize;
+      part.truncate(at + to);
+      if pos > chunk.start {
+        part.drain(at..at + (pos - chunk.start) as usize);
+      }
+    }
+    self.pos += part.len() as u64;
+    Ok(Some(part))
+  }
 }
 
 pub(crate) struct BundleDataReader<R: Read + Seek> {
@@ -330,10 +627,6 @@ pub(crate) struct BundleDataReader<R: Read + Seek> {
 }
 
 impl<R: Read + Seek> BundleDataReader<R> {
-  pub fn new(r: R, base_offset: u64) -> Self {
-    Self::new_with_options(r, base_offset, Default::default())
-  }
-
   pub fn new_with_options(r: R, base_offset: u64, options: DataReadOptions) -> Self {
     Self {
       r,
@@ -343,17 +636,23 @@ impl<R: Read + Seek> BundleDataReader<R> {
   }
 
   pub fn read_entry_data(&mut self, entry: &IndexEntry) -> crate::Result<Vec<u8>> {
-    let (offset, mut buf) = read_entry(entry, &self.options);
-    self.r.seek(SeekFrom::Start(self.base_offset + offset))?;
-    self.r.read_exact(&mut buf)?;
-    parse_entry(&buf, entry, &self.options)
-  }
-
-  pub fn read_entry_checksum(&mut self, entry: &IndexEntry) -> crate::Result<u32> {
-    let (offset, mut buf) = read_entry_checksum(entry);
-    self.r.seek(SeekFrom::Start(self.base_offset + offset))?;
-    self.r.read_exact(&mut buf)?;
-    Ok(parse_checksum(&buf))
+    let chunks = entry_chunks(entry)?;
+    let mut data = vec![0u8; entry.content_length() as usize];
+    self
+      .r
+      .seek(SeekFrom::Start(self.base_offset + entry.offset()))?;
+    let mut buf = Vec::new();
+    for chunk in &chunks {
+      read_chunk_bytes(
+        &mut self.r,
+        entry.compression(),
+        chunk,
+        &mut buf,
+        chunk.of(&mut data),
+        &self.options,
+      )?;
+    }
+    Ok(data)
   }
 }
 
@@ -366,10 +665,6 @@ pub(crate) struct AsyncBundleDataReader<R: AsyncRead + AsyncSeek + Unpin> {
 
 #[cfg(feature = "async")]
 impl<R: AsyncRead + AsyncSeek + Unpin> AsyncBundleDataReader<R> {
-  pub fn new(r: R, base_offset: u64) -> Self {
-    Self::new_with_options(r, base_offset, Default::default())
-  }
-
   pub fn new_with_options(r: R, base_offset: u64, options: DataReadOptions) -> Self {
     Self {
       r,
@@ -379,23 +674,70 @@ impl<R: AsyncRead + AsyncSeek + Unpin> AsyncBundleDataReader<R> {
   }
 
   pub async fn read_entry_data(&mut self, entry: &IndexEntry) -> crate::Result<Vec<u8>> {
-    let (offset, mut buf) = read_entry(entry, &self.options);
+    let chunks = entry_chunks(entry)?;
+    let mut data = vec![0u8; entry.content_length() as usize];
     self
       .r
-      .seek(SeekFrom::Start(self.base_offset + offset))
+      .seek(SeekFrom::Start(self.base_offset + entry.offset()))
       .await?;
-    self.r.read_exact(&mut buf).await?;
-    parse_entry(&buf, entry, &self.options)
+    let mut r = tokio::io::BufReader::with_capacity(READ_BUFFER, &mut self.r);
+    let mut buf = Vec::new();
+    for chunk in &chunks {
+      async_read_chunk_bytes(
+        &mut r,
+        entry.compression(),
+        chunk,
+        &mut buf,
+        chunk.of(&mut data),
+        &self.options,
+      )
+      .await?;
+    }
+    Ok(data)
   }
 
-  pub async fn read_entry_checksum(&mut self, entry: &IndexEntry) -> crate::Result<u32> {
-    let (offset, mut buf) = read_entry_checksum(entry);
-    self
-      .r
-      .seek(SeekFrom::Start(self.base_offset + offset))
-      .await?;
-    self.r.read_exact(&mut buf).await?;
-    Ok(parse_checksum(&buf))
+  pub async fn read_entry_data_ranges(
+    &mut self,
+    entry: &IndexEntry,
+    ranges: &[RangeInclusive<u64>],
+  ) -> crate::Result<Vec<Vec<u8>>> {
+    for range in ranges {
+      check_range(entry, range)?;
+    }
+    let chunks = entry_chunks(entry)?;
+    let mut buf = Vec::new();
+    let mut decoded = vec![0u8; chunks.first().map_or(0, |x| x.decoded_len)];
+    let mut parts = Vec::with_capacity(ranges.len());
+    for range in ranges {
+      let (start, end) = (*range.start(), *range.end());
+      let covered = covered_chunks(&chunks, entry.chunk_size(), range);
+      self
+        .r
+        .seek(SeekFrom::Start(
+          self.base_offset + entry.offset() + covered[0].offset,
+        ))
+        .await?;
+      let covered_len = covered.iter().map(|x| x.len + CHECKSUM_LEN).sum::<usize>();
+      let mut r = tokio::io::BufReader::with_capacity(covered_len.min(READ_BUFFER), &mut self.r);
+      let mut part = Vec::with_capacity((end - start + 1) as usize);
+      for chunk in covered {
+        let output = &mut decoded[..chunk.decoded_len];
+        async_read_chunk_bytes(
+          &mut r,
+          entry.compression(),
+          chunk,
+          &mut buf,
+          output,
+          &self.options,
+        )
+        .await?;
+        let from = start.max(chunk.start) - chunk.start;
+        let to = end.min(chunk.start + chunk.decoded_len as u64 - 1) - chunk.start;
+        part.extend_from_slice(&output[from as usize..=to as usize]);
+      }
+      parts.push(part);
+    }
+    Ok(parts)
   }
 }
 
@@ -606,23 +948,31 @@ mod tests {
     let mut builder = Bundle::builder();
     builder.insert_entry(
       "/index.html",
-      BundleEntry::new(INDEX_HTML.as_bytes(), "text/html", None),
+      BundleEntry::new(
+        INDEX_HTML.as_bytes(),
+        Compression::Lz4,
+        "text/html",
+        None,
+        None,
+      ),
     );
     let bundle = builder.build().unwrap();
     let mut data = vec![];
     let mut writer = BundleWriter::new(Cursor::new(&mut data));
     let size = writer.write(&bundle).unwrap();
-    assert_eq!(size, 150);
+    assert_eq!(size, 166);
     let mut reader = BundleReader::new(Cursor::new(&data));
     let descriptor: BundleDescriptor = reader.read().unwrap();
     assert_eq!(descriptor.header.version(), Version::V1);
-    assert_eq!(descriptor.header.index_size(), 27);
+    assert_eq!(descriptor.header.index_size(), 47);
 
     let html = descriptor.index.get_entry("/index.html").unwrap();
     assert_eq!(html.content_type(), "text/html");
     assert_eq!(html.content_length(), INDEX_HTML.len() as u64);
     assert_eq!(html.offset(), 0);
-    assert_eq!(html.len(), 98);
+    assert_eq!(html.len(), 94);
+    assert_eq!(html.chunk_size(), crate::DEFAULT_CHUNK_SIZE);
+    assert_eq!(html.chunks(), &[94]);
   }
 
   #[test]
@@ -632,17 +982,29 @@ mod tests {
     headers.insert(header::CONTENT_TYPE, "text/html".parse().unwrap());
     builder.insert_entry(
       "/index.html",
-      BundleEntry::new(INDEX_HTML.as_bytes(), "text/html", Some(headers)),
+      BundleEntry::new(
+        INDEX_HTML.as_bytes(),
+        Compression::Lz4,
+        "text/html",
+        Some(headers),
+        None,
+      ),
     );
     builder.insert_entry(
       "/index.js",
-      BundleEntry::new(INDEX_JS.as_bytes(), "text/javascript", None),
+      BundleEntry::new(
+        INDEX_JS.as_bytes(),
+        Compression::Lz4,
+        "text/javascript",
+        None,
+        None,
+      ),
     );
     let bundle = builder.build().unwrap();
     let mut data = vec![];
     let mut writer = BundleWriter::new(Cursor::new(&mut data));
     let size = writer.write(&bundle).unwrap();
-    assert_eq!(size, 240);
+    assert_eq!(size, 274);
     let mut reader = BundleReader::new(Cursor::new(&data));
     let bundle: Bundle = reader.read().unwrap();
 
@@ -661,7 +1023,10 @@ mod tests {
     fn serialize(pairs: &[(&str, &str)]) -> Vec<u8> {
       let mut builder = Bundle::builder();
       for (path, body) in pairs {
-        builder.insert_entry(*path, BundleEntry::new(body.as_bytes(), "text/plain", None));
+        builder.insert_entry(
+          *path,
+          BundleEntry::new(body.as_bytes(), Compression::Lz4, "text/plain", None, None),
+        );
       }
       let bundle = builder.build().unwrap();
       let mut data = vec![];
@@ -699,8 +1064,8 @@ mod tests {
     );
   }
 
-  /// The data section stores each entry as `[compressed bytes][4-byte checksum]`, so the
-  /// checksum for the entry at `path` starts right after its compressed bytes.
+  /// The data section stores each entry as `[stored bytes][4-byte checksum]`, so the
+  /// checksum for the entry at `path` starts right after its stored bytes.
   fn checksum_offset(bundle: &Bundle, path: &str) -> usize {
     let entry = bundle.descriptor().index().get_entry(path).unwrap();
     (entry.offset() + entry.len()) as usize
@@ -712,7 +1077,13 @@ mod tests {
     let mut builder = BundleBuilder::new_with_options(options);
     builder.insert_entry(
       "/index.html",
-      BundleEntry::new(INDEX_HTML.as_bytes(), "text/html", None),
+      BundleEntry::new(
+        INDEX_HTML.as_bytes(),
+        Compression::Lz4,
+        "text/html",
+        None,
+        None,
+      ),
     );
     builder.build().unwrap()
   }
@@ -825,11 +1196,23 @@ mod tests {
     headers.insert(header::CONTENT_TYPE, "text/html".parse().unwrap());
     builder.insert_entry(
       "/index.html",
-      BundleEntry::new(INDEX_HTML.as_bytes(), "text/html", Some(headers)),
+      BundleEntry::new(
+        INDEX_HTML.as_bytes(),
+        Compression::Lz4,
+        "text/html",
+        Some(headers),
+        None,
+      ),
     );
     builder.insert_entry(
       "/index.js",
-      BundleEntry::new(INDEX_JS.as_bytes(), "text/javascript", None),
+      BundleEntry::new(
+        INDEX_JS.as_bytes(),
+        Compression::Lz4,
+        "text/javascript",
+        None,
+        None,
+      ),
     );
     let bundle = builder.build().unwrap();
     let mut data = vec![];
@@ -842,5 +1225,237 @@ mod tests {
       .await
       .unwrap();
     assert_eq!(html.unwrap(), INDEX_HTML.as_bytes());
+  }
+
+  #[cfg(feature = "async")]
+  #[tokio::test]
+  async fn async_stream_data() {
+    let mut builder = Bundle::builder();
+    builder.insert_entry(
+      "/index.html",
+      BundleEntry::new(
+        INDEX_HTML.as_bytes(),
+        Compression::Lz4,
+        "text/html",
+        None,
+        Some(16),
+      ),
+    );
+    builder.insert_entry(
+      "/index.js",
+      BundleEntry::new(
+        INDEX_JS.as_bytes(),
+        Compression::No,
+        "text/javascript",
+        None,
+        Some(16),
+      ),
+    );
+    let bundle = builder.build().unwrap();
+    let mut data = vec![];
+    let mut writer = BundleWriter::new(Cursor::new(&mut data));
+    writer.write(&bundle).unwrap();
+    let mut reader = BundleReader::new(Cursor::new(&data));
+    let descriptor: BundleDescriptor = reader.read().unwrap();
+
+    let mut html = descriptor
+      .async_stream_data(Cursor::new(&data), "/index.html", None)
+      .unwrap()
+      .unwrap();
+    assert_eq!(
+      html.next_part().await.unwrap().unwrap(),
+      INDEX_HTML.as_bytes()
+    );
+    assert!(html.next_part().await.unwrap().is_none());
+
+    let mut js = descriptor
+      .async_stream_data(Cursor::new(&data), "/index.js", None)
+      .unwrap()
+      .unwrap();
+    assert_eq!(js.next_part().await.unwrap().unwrap(), INDEX_JS.as_bytes());
+    assert!(js.next_part().await.unwrap().is_none());
+
+    assert!(
+      descriptor
+        .async_stream_data(Cursor::new(&data), "/not_found.html", None)
+        .unwrap()
+        .is_none()
+    );
+  }
+
+  #[cfg(feature = "async")]
+  #[tokio::test]
+  async fn async_stream_data_rounds_part_size_up_to_chunk() {
+    let mut builder = Bundle::builder();
+    builder.insert_entry(
+      "/test.txt",
+      BundleEntry::new(b"0123456789", Compression::Lz4, "text/plain", None, Some(4)),
+    );
+    let bundle = builder.build().unwrap();
+    let mut data = vec![];
+    let mut writer = BundleWriter::new(Cursor::new(&mut data));
+    writer.write(&bundle).unwrap();
+
+    let mut stream = bundle
+      .descriptor()
+      .async_stream_data(Cursor::new(&data), "/test.txt", None)
+      .unwrap()
+      .unwrap()
+      .set_part_size(5);
+    assert_eq!(stream.remaining(), 10);
+    assert_eq!(stream.next_part().await.unwrap().unwrap(), b"01234567");
+    assert_eq!(stream.remaining(), 2);
+    assert_eq!(stream.next_part().await.unwrap().unwrap(), b"89");
+    assert_eq!(stream.remaining(), 0);
+    assert!(stream.next_part().await.unwrap().is_none());
+  }
+
+  #[cfg(feature = "async")]
+  #[tokio::test]
+  async fn async_stream_data_range() {
+    for compression in [Compression::No, Compression::Lz4] {
+      let mut builder = Bundle::builder();
+      builder.insert_entry(
+        "/test.txt",
+        BundleEntry::new(b"0123456789", compression, "text/plain", None, Some(4)),
+      );
+      let bundle = builder.build().unwrap();
+      let mut data = vec![];
+      let mut writer = BundleWriter::new(Cursor::new(&mut data));
+      writer.write(&bundle).unwrap();
+
+      let mut stream = bundle
+        .descriptor()
+        .async_stream_data(Cursor::new(&data), "/test.txt", Some(5..=8))
+        .unwrap()
+        .unwrap()
+        .set_part_size(1);
+      assert_eq!(stream.remaining(), 4);
+      assert_eq!(stream.next_part().await.unwrap().unwrap(), b"567");
+      assert_eq!(stream.next_part().await.unwrap().unwrap(), b"8");
+      assert!(stream.next_part().await.unwrap().is_none());
+
+      let mut stream = bundle
+        .descriptor()
+        .async_stream_data(Cursor::new(&data), "/test.txt", Some(5..=6))
+        .unwrap()
+        .unwrap();
+      assert_eq!(stream.next_part().await.unwrap().unwrap(), b"56");
+      assert!(stream.next_part().await.unwrap().is_none());
+    }
+  }
+
+  #[cfg(feature = "async")]
+  #[tokio::test]
+  async fn async_stream_data_rejects_out_of_bounds_range() {
+    let mut builder = Bundle::builder();
+    builder.insert_entry(
+      "/test.txt",
+      BundleEntry::new(b"0123456789", Compression::No, "text/plain", None, None),
+    );
+    let bundle = builder.build().unwrap();
+    let mut data = vec![];
+    let mut writer = BundleWriter::new(Cursor::new(&mut data));
+    writer.write(&bundle).unwrap();
+
+    let result =
+      bundle
+        .descriptor()
+        .async_stream_data(Cursor::new(&data), "/test.txt", Some(0..=10));
+    assert!(matches!(
+      result,
+      Err(crate::Error::Io(e)) if e.kind() == std::io::ErrorKind::InvalidInput
+    ));
+  }
+
+  #[cfg(feature = "async")]
+  #[tokio::test]
+  async fn async_stream_data_empty_entry() {
+    let mut builder = Bundle::builder();
+    builder.insert_entry(
+      "/empty.txt",
+      BundleEntry::new(b"", Compression::Lz4, "text/plain", None, None),
+    );
+    let bundle = builder.build().unwrap();
+    let mut data = vec![];
+    let mut writer = BundleWriter::new(Cursor::new(&mut data));
+    writer.write(&bundle).unwrap();
+
+    let mut stream = bundle
+      .descriptor()
+      .async_stream_data(Cursor::new(&data), "/empty.txt", None)
+      .unwrap()
+      .unwrap();
+    assert_eq!(stream.remaining(), 0);
+    assert!(stream.next_part().await.unwrap().is_none());
+  }
+
+  #[cfg(feature = "async")]
+  #[tokio::test]
+  async fn async_stream_data_ends_at_an_error() {
+    let mut builder = Bundle::builder();
+    builder.insert_entry(
+      "/test.txt",
+      BundleEntry::new(
+        b"012345678901",
+        Compression::No,
+        "text/plain",
+        None,
+        Some(4),
+      ),
+    );
+    let bundle = builder.build().unwrap();
+    let mut data = vec![];
+    BundleWriter::new(Cursor::new(&mut data))
+      .write(&bundle)
+      .unwrap();
+    let second_chunk = bundle.descriptor().header().index_end_offset() as usize + 4 + CHECKSUM_LEN;
+    data[second_chunk] = b'x';
+
+    let mut stream = bundle
+      .descriptor()
+      .async_stream_data(Cursor::new(&data), "/test.txt", None)
+      .unwrap()
+      .unwrap()
+      .set_part_size(4);
+    assert_eq!(stream.next_part().await.unwrap().unwrap(), b"0123");
+    assert!(stream.next_part().await.is_err());
+    // Not the third chunk in the second's place.
+    assert_eq!(stream.next_part().await.unwrap(), None);
+    assert_eq!(stream.remaining(), 0);
+  }
+
+  #[tokio::test]
+  async fn async_stream_data_detects_corrupted_chunk() {
+    let mut builder = Bundle::builder();
+    builder.insert_entry(
+      "/test.txt",
+      BundleEntry::new(b"01234567", Compression::No, "text/plain", None, Some(4)),
+    );
+    let bundle = builder.build().unwrap();
+    let mut data = vec![];
+    let mut writer = BundleWriter::new(Cursor::new(&mut data));
+    writer.write(&bundle).unwrap();
+    let second_chunk = bundle.descriptor().header().index_end_offset() as usize + 4 + CHECKSUM_LEN;
+    data[second_chunk] = b'x';
+
+    let mut stream = bundle
+      .descriptor()
+      .async_stream_data(Cursor::new(&data), "/test.txt", None)
+      .unwrap()
+      .unwrap()
+      .set_part_size(4);
+    assert_eq!(stream.next_part().await.unwrap().unwrap(), b"0123");
+    let err = stream.next_part().await.unwrap_err();
+    assert!(matches!(err, crate::Error::ChecksumMismatch));
+
+    let unverified =
+      DataReadOptions::default().checksum(ChecksumReadOptions::default().verify(false));
+    let mut stream = bundle
+      .descriptor()
+      .async_stream_data_with_options(Cursor::new(&data), "/test.txt", None, unverified)
+      .unwrap()
+      .unwrap();
+    assert_eq!(stream.next_part().await.unwrap().unwrap(), b"0123x567");
   }
 }

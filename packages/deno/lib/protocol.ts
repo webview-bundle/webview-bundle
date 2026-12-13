@@ -34,6 +34,17 @@ export interface BundleProtocolOptions {
   bundleResolver?: UriBundleResolver;
   /** Default: `'directory_index'`. */
   pathResolver?: UriPathResolver;
+  /**
+   * The size of the parts a response body is read in, about (default: 1 MiB). A body that fits in
+   * one part is sent whole ({@link HttpResponse.done}); a larger one is streamed, one part per
+   * {@link HttpResponse.next} call.
+   */
+  partSize?: number;
+  /**
+   * The most bytes a response to a range request holds (default: no limit). A longer range is
+   * answered with its start, up to this length, and a media player requests the rest as it needs it.
+   */
+  maxRangeLength?: number;
 }
 
 async function handleProtocol(

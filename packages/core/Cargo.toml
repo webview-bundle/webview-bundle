@@ -15,7 +15,6 @@ bench = false
 anyhow           = { workspace = true, optional = true }
 async-trait      = { workspace = true }
 base64ct         = { workspace = true, optional = true }
-bincode          = { workspace = true }
 bytes            = { workspace = true, optional = true }
 dashmap          = { workspace = true, optional = true }
 ed25519-dalek    = { workspace = true, optional = true }
@@ -25,6 +24,7 @@ http             = { workspace = true }
 http-range       = { workspace = true, optional = true }
 httpmock         = { workspace = true, optional = true }
 lz4_flex         = { workspace = true }
+minicbor         = { workspace = true, features = ["std"] }
 p256             = { workspace = true, optional = true }
 p384             = { workspace = true, optional = true }
 percent-encoding = { workspace = true, optional = true }
@@ -63,24 +63,7 @@ async = [
   "tokio/time",
   "dep:tokio-util",
 ]
-full = [
-  "serde",
-  "async",
-  "source",
-  "protocol",
-  "protocol-proxy",
-  "updater",
-  "remote",
-  "integrity",
-  "signature",
-  "signature-rsa-pkcs1-v1_5-sha256",
-  "signature-rsa-pss-sha256",
-  "signature-ecdsa-secp256r1",
-  "signature-ecdsa-secp384r1",
-  "signature-ed25519",
-  "tracing",
-  "testing",
-]
+full = ["runtime", "testing"]
 integrity = ["_serde", "sha2", "base64ct", "base64ct/alloc"]
 protocol = ["source", "dep:bytes", "dep:percent-encoding", "dep:http-range", "dep:getrandom"]
 protocol-proxy = ["protocol", "_reqwest", "dep:rustls", "reqwest/rustls-no-provider", "rustls/ring", "reqwest/charset"]
@@ -96,6 +79,23 @@ remote = [
   "tokio/macros",
   "dep:urlencoding",
   "dep:futures-util",
+]
+runtime = [
+  "serde",
+  "async",
+  "source",
+  "protocol",
+  "protocol-proxy",
+  "updater",
+  "remote",
+  "integrity",
+  "signature",
+  "signature-rsa-pkcs1-v1_5-sha256",
+  "signature-rsa-pss-sha256",
+  "signature-ecdsa-secp256r1",
+  "signature-ecdsa-secp384r1",
+  "signature-ed25519",
+  "tracing",
 ]
 serde = ["_serde"]
 signature = ["integrity"]

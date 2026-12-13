@@ -103,10 +103,18 @@ impl From<UriPathResolver> for protocol::UriPathResolver {
 ///
 /// @property {UriBundleResolver} [bundleResolver] - How the bundle name is resolved (default: first hostname segment)
 /// @property {UriPathResolver} [pathResolver] - How the file path is resolved (default: 'directory_index')
+/// @property {number} [partSize] - The size of the parts a response body is read in, about (default: 1 MiB).
+///   A body that fits in one part is sent whole (`HttpResponse.done`); a larger one is streamed, one
+///   part per `HttpResponse.next()` call.
+/// @property {number} [maxRangeLength] - The most bytes a response to a range request holds (default: no limit).
+///   A longer range is answered with its start, up to this length, and a media player requests the
+///   rest as it needs it.
 #[napi(object, object_to_js = false)]
 pub struct BundleProtocolOptions {
   pub bundle_resolver: Option<UriBundleResolver>,
   pub path_resolver: Option<UriPathResolver>,
+  pub part_size: Option<u32>,
+  pub max_range_length: Option<u32>,
 }
 
 /// Protocol handler for serving files from bundle sources.
@@ -180,6 +188,10 @@ impl BundleProtocol {
       if let Some(path_resolver) = options.path_resolver {
         inner = inner.set_path_resolver(path_resolver.into());
       }
+      if let Some(part_size) = options.part_size {
+        inner = inner.set_part_size(part_size as usize);
+      }
+      inner = inner.set_max_range_length(options.max_range_length.map(u64::from));
     }
     Self {
       inner: Arc::new(inner),
@@ -201,7 +213,7 @@ impl BundleProtocol {
   /// // GET request
   /// const response = await protocol.handle('get', 'bundle://app/index.html');
   /// if (response.status === 200) {
-  ///   console.log(response.body.toString('utf-8'));
+  ///   console.log((await response.bytes()).toString('utf-8'));
   /// }
   /// ```
   ///
@@ -221,11 +233,9 @@ impl BundleProtocol {
   ) -> crate::Outcome<HttpResponse> {
     crate::Outcome::from_future(async {
       let req = request(method, uri, headers, body)?;
-      self
-        .inner
-        .handle(req)
+      let response = self.inner.handle(req).await.map_err(crate::Error::Core)?;
+      HttpResponse::new(response)
         .await
-        .map(HttpResponse::from)
         .map_err(crate::Error::Core)
     })
     .await
@@ -344,11 +354,9 @@ impl ProxyProtocol {
   ) -> crate::Outcome<HttpResponse> {
     crate::Outcome::from_future(async {
       let req = request(method, uri, headers, body)?;
-      self
-        .inner
-        .handle(req)
+      let response = self.inner.handle(req).await.map_err(crate::Error::Core)?;
+      HttpResponse::new(response)
         .await
-        .map(HttpResponse::from)
         .map_err(crate::Error::Core)
     })
     .await

@@ -547,10 +547,10 @@ fn current_versions(items: &[SourceListItem]) -> HashMap<&str, &str> {
 #[cfg(all(test, feature = "testing"))]
 mod tests {
   use super::*;
-  use crate::ErrorCode;
   use crate::remote::RemoteUpdateResponse;
   use crate::testing::{TempDir, TestingBundle, TestingRemoteServer, TestingSourceBuilder};
   use crate::updater::UpdaterDownloadResultKind;
+  use crate::{Compression, ErrorCode};
 
   const OFFLINE_URL: &str = "http://127.0.0.1:1";
 
@@ -1241,7 +1241,7 @@ mod tests {
     let mut tampered = TestingBundle::new("app", "1.0.0");
     tampered.add_entry(
       "/index.html",
-      BundleEntry::new(b"tampered", "text/html", None),
+      BundleEntry::new(b"tampered", Compression::Lz4, "text/html", None, None),
     );
     let filepath = source.get_remote_bundle_filepath("app", "1.0.0").unwrap();
     tokio::fs::write(&filepath, tampered.make_bundle_data().unwrap())

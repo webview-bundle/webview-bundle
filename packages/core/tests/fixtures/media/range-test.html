@@ -1,0 +1,81 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>range test</title>
+  </head>
+  <body>
+    <video id="video" muted playsinline preload="auto"></video>
+    <script>
+      // Checks range requests against the bundle's media entries, stored as-is (`/video.mp4`) and
+      // lz4-compressed (`/video.lz4.mp4`). The results are exposed as `window.__wvbRangeTest`, and
+      // reported to `e2e-report://` when the page is opened with `?report`.
+      const SOURCES = ['/video.mp4', '/video.lz4.mp4'];
+      const RANGE_START = 1000000;
+      const RANGE_LEN = 1000;
+
+      async function checkFetch(src) {
+        const full = new Uint8Array(await (await fetch(src)).arrayBuffer());
+        const end = RANGE_START + RANGE_LEN - 1;
+        const res = await fetch(src, { headers: { Range: `bytes=${RANGE_START}-${end}` } });
+        const part = new Uint8Array(await res.arrayBuffer());
+        return {
+          status: res.status,
+          contentRange: res.headers.get('content-range'),
+          size: full.length,
+          sameBytes: part.length === RANGE_LEN && part.every((b, i) => b === full[RANGE_START + i]),
+        };
+      }
+
+      function waitFor(element, event) {
+        return new Promise((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error(`timed out waiting for ${event}`)), 15000);
+          element.addEventListener(event, () => (clearTimeout(timer), resolve()), { once: true });
+          element.addEventListener(
+            'error',
+            () => (clearTimeout(timer), reject(new Error(`media error ${element.error?.code}`))),
+            { once: true }
+          );
+        });
+      }
+
+      async function checkVideo(src) {
+        const element = document.getElementById('video');
+        const loaded = waitFor(element, 'loadedmetadata');
+        element.src = src;
+        await loaded;
+        // Playback starts first since iOS defers loading media data, and seeking, until it does.
+        await element.play();
+        // Seeking past the first megabyte makes the player request a later byte range.
+        const seeked = waitFor(element, 'seeked');
+        element.currentTime = element.duration * 0.8;
+        await seeked;
+        await new Promise(resolve => setTimeout(resolve, 500));
+        element.pause();
+        return {
+          duration: element.duration,
+          currentTime: element.currentTime,
+          readyState: element.readyState,
+        };
+      }
+
+      async function run() {
+        const results = {};
+        for (const src of SOURCES) {
+          results[src] = {
+            fetch: await checkFetch(src).catch(e => ({ error: String(e) })),
+            video: await checkVideo(src).catch(e => ({ error: String(e) })),
+          };
+        }
+        return results;
+      }
+
+      window.__wvbRangeTest = run();
+      if (new URLSearchParams(location.search).has('report')) {
+        window.__wvbRangeTest.then(results => {
+          location.href = `e2e-report://localhost/?${encodeURIComponent(JSON.stringify(results))}`;
+        });
+      }
+    </script>
+  </body>
+</html>

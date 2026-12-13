@@ -92,6 +92,22 @@ pub struct BundleProtocolOptions {
   pub bundle_resolver: Option<BundleResolver>,
   #[uniffi(default = None)]
   pub path_resolver: Option<PathResolver>,
+  /// The size of the parts a response body is read in, about (default: 1 MiB).
+  ///
+  /// A body that fits in one part is sent whole, with `HttpResponse.is_done()`; a larger one is
+  /// streamed, one part per `HttpResponse.next()` call. A larger part size makes fewer calls,
+  /// holding more of the body in memory at once.
+  #[uniffi(default = None)]
+  pub part_size: Option<u64>,
+  /// The most bytes a response to a range request holds (default: no limit). A longer range is
+  /// answered with its start, up to this length, and a media player requests the rest as it
+  /// needs it.
+  ///
+  /// Set this for a webview that buffers a response body as fast as it is sent, such as
+  /// `WKURLSchemeTask` on iOS: without a limit, a range of a whole large video is held in the
+  /// webview's memory.
+  #[uniffi(default = None)]
+  pub max_range_length: Option<u64>,
 }
 
 /// Handles HTTP-like requests by serving bundle entries from a [`Source`].
@@ -121,6 +137,10 @@ impl BundleProtocolHandler {
       if let Some(path_resolver) = options.path_resolver {
         inner = inner.set_path_resolver(path_resolver.into());
       }
+      if let Some(part_size) = options.part_size {
+        inner = inner.set_part_size(usize::try_from(part_size).unwrap_or(usize::MAX));
+      }
+      inner = inner.set_max_range_length(options.max_range_length);
     }
     Arc::new(BundleProtocolHandler {
       inner: Arc::new(inner),
@@ -138,10 +158,10 @@ impl BundleProtocolHandler {
     uri: String,
     headers: Option<HashMap<String, String>>,
     body: Option<Vec<u8>>,
-  ) -> Result<HttpResponse, crate::Error> {
+  ) -> Result<Arc<HttpResponse>, crate::Error> {
     let req = request(method, uri, headers, body)?;
     let resp = self.inner.handle(req).await?;
-    Ok(HttpResponse::from(resp))
+    HttpResponse::new(resp).await
   }
 }
 
@@ -200,9 +220,9 @@ impl ProxyProtocolHandler {
     uri: String,
     headers: Option<HashMap<String, String>>,
     body: Option<Vec<u8>>,
-  ) -> Result<HttpResponse, crate::Error> {
+  ) -> Result<Arc<HttpResponse>, crate::Error> {
     let req = request(method, uri, headers, body)?;
     let resp = self.inner.handle(req).await?;
-    Ok(HttpResponse::from(resp))
+    HttpResponse::new(resp).await
   }
 }

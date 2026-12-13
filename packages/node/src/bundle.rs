@@ -1,3 +1,4 @@
+use crate::compression::Compression;
 use crate::http::HttpHeaders;
 use crate::mime::MimeType;
 use crate::version::Version;
@@ -64,19 +65,21 @@ impl Header {
 
 /// Metadata for a single file in the bundle.
 ///
-/// Contains information about file location, size, MIME type, and HTTP headers.
+/// Contains information about file location, size, compression, MIME type, and HTTP headers.
 ///
-/// @property {number} offset - Byte offset in the data section (compressed)
-/// @property {number} len - Length of compressed data in bytes
-/// @property {boolean} isEmpty - Whether the compressed data is empty
+/// @property {number} offset - Byte offset in the data section
+/// @property {number} len - Length of the stored data in bytes, without the chunk checksums
+/// @property {boolean} isEmpty - Whether the stored data is empty
+/// @property {Compression} compression - How the data is stored
 /// @property {string} contentType - MIME type of the file
-/// @property {number} contentLength - Original file size before compression
+/// @property {number} contentLength - Original file size, before any compression
 /// @property {Record<string, string>} headers - HTTP headers for this file
 #[napi(object)]
 pub struct IndexEntry {
   pub offset: u32,
   pub len: u32,
   pub is_empty: bool,
+  pub compression: Compression,
   pub content_type: String,
   pub content_length: u32,
   pub headers: HashMap<String, String>,
@@ -88,6 +91,7 @@ impl From<&wvb::IndexEntry> for IndexEntry {
       offset: value.offset() as u32,
       len: value.len() as u32,
       is_empty: value.is_empty(),
+      compression: value.compression().into(),
       content_type: value.content_type().to_string(),
       content_length: value.content_length() as u32,
       headers: HttpHeaders::from(value.headers()).0,
@@ -230,18 +234,6 @@ impl BundleDescriptor {
     Ok(data.map(Buffer::from))
   }
 
-  /// Read checksum from the bundle.
-  ///
-  /// @param {string} filepath - File path for the bundle
-  /// @param {string} path - Path to the bundle data
-  /// @returns {number | null} Checksum for the bundle data or `null` if not found
-  #[napi]
-  pub fn get_data_checksum(&self, filepath: String, path: String) -> crate::Result<Option<u32>> {
-    let file = Self::open_file(&filepath)?;
-    let checksum = self.inner.get_data_checksum(file, &path)?;
-    Ok(checksum)
-  }
-
   /// Asynchronously read data from the bundle.
   ///
   /// @param {string} filepath - File path for the bundle
@@ -256,22 +248,6 @@ impl BundleDescriptor {
     let file = Self::async_open_file(&filepath).await?;
     let data = self.inner.async_get_data(file, &path).await?;
     Ok(data.map(Buffer::from))
-  }
-
-  /// Asynchronously read checksum from the bundle.
-  ///
-  /// @param {string} filepath - File path for the bundle
-  /// @param {string} path - Path to the bundle data
-  /// @returns {Promise<number | null>} Checksum for the bundle data or `null` if not found
-  #[napi]
-  pub async fn async_get_data_checksum(
-    &self,
-    filepath: String,
-    path: String,
-  ) -> crate::Result<Option<u32>> {
-    let file = Self::async_open_file(&filepath).await?;
-    let checksum = self.inner.async_get_data_checksum(file, &path).await?;
-    Ok(checksum)
   }
 
   fn open_file(filepath: &str) -> crate::Result<std::fs::File> {
@@ -343,16 +319,6 @@ impl Bundle {
   pub fn get_data(&self, path: String) -> crate::Result<Option<Buffer>> {
     let buf = self.inner.get_data(&path)?.map(|x| x.into());
     Ok(buf)
-  }
-
-  /// Retrieves the checksum of file data by path.
-  ///
-  /// @param {string} path - File path in the bundle
-  /// @returns {number | null} xxHash-32 checksum or null if not found
-  #[napi]
-  pub fn get_data_checksum(&self, path: String) -> crate::Result<Option<u32>> {
-    let checksum = self.inner.get_data_checksum(&path)?;
-    Ok(checksum)
   }
 }
 
@@ -670,6 +636,7 @@ impl BundleBuilder {
   /// @param {Buffer} data - File contents
   /// @param {string} [contentType] - MIME type (auto-detected if not provided)
   /// @param {Record<string, string>} [headers] - Optional HTTP headers
+  /// @param {Compression} [compression] - How to store the data (defaults to `'lz4'`)
   /// @returns {boolean} True if a file was replaced, false if newly added
   ///
   /// @example
@@ -684,6 +651,9 @@ impl BundleBuilder {
   /// builder.insertEntry('/style.css', cssBuffer, 'text/css', {
   ///   'Cache-Control': 'max-age=3600',
   /// });
+  ///
+  /// // Store media as-is so range requests read only the chunks they cover
+  /// builder.insertEntry('/video.mp4', videoBuffer, 'video/mp4', undefined, 'no');
   /// ```
   #[napi]
   pub fn insert_entry(
@@ -692,7 +662,9 @@ impl BundleBuilder {
     data: Buffer,
     content_type: Option<String>,
     headers: Option<HashMap<String, String>>,
+    compression: Option<Compression>,
   ) -> crate::Result<bool> {
+    let compression = compression.map_or(wvb::Compression::Lz4, Into::into);
     let headers = if let Some(h) = headers {
       Some(HeaderMap::try_from(HttpHeaders::from(h))?)
     } else {
@@ -705,7 +677,10 @@ impl BundleBuilder {
     Ok(
       self
         .inner
-        .insert_entry(path, BundleEntry::new(data.as_ref(), content_type, headers))
+        .insert_entry(
+          path,
+          BundleEntry::new(data.as_ref(), compression, content_type, headers, None),
+        )
         .is_some(),
     )
   }
@@ -742,8 +717,7 @@ impl BundleBuilder {
 
   /// Builds the bundle with all added files.
   ///
-  /// This consumes the builder's entries and creates a complete bundle with
-  /// compressed data.
+  /// This creates a complete bundle with each file stored by its own compression.
   ///
   /// @param {BundleBuilderOptions} [options] - Build options
   /// @returns {Bundle} The built bundle

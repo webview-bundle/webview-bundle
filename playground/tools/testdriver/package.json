@@ -57,6 +57,6 @@
     "selenium-webdriver": "4.44.0",
     "tsdown": "catalog:",
     "typescript": "catalog:",
-    "webdriverio": "9.27.2"
+    "webdriverio": "9.33.1"
   }
 }

@@ -3,10 +3,10 @@
 // own `error_codes!`. Add a code here and both sides follow.
 error_codes! {
   CoreIo => "core.io",
-  CoreCompress => "core.compress",
-  CoreDecompress => "core.decompress",
-  CoreEncode => "core.encode",
-  CoreDecode => "core.decode",
+  CoreCompressionEncode => "core.compression_encode",
+  CoreCompressionDecode => "core.compression_decode",
+  CoreCborEncode => "core.cbor_encode",
+  CoreCborDecode => "core.cbor_decode",
   CoreHttp => "core.http",
   CoreHttpInvalidUri => "core.http_invalid_uri",
   CoreCancelled => "core.cancelled",

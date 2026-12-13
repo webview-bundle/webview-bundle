@@ -278,16 +278,22 @@ pub struct BundleProtocolConfig {
   pub(crate) bundle_resolver: Option<wvb::protocol::UriBundleResolver>,
   pub(crate) path_resolver: Option<wvb::protocol::UriPathResolver>,
   pub(crate) error_response: Option<ErrorResponse>,
+  part_size: Option<usize>,
+  max_range_length: Option<u64>,
 }
 
 impl BundleProtocolConfig {
-  /// Creates a bundle protocol for `scheme`.
   pub fn new<S: Into<String>>(scheme: S) -> Self {
     Self {
       scheme: scheme.into(),
       bundle_resolver: None,
       path_resolver: None,
       error_response: None,
+      part_size: None,
+      // A Tauri response takes its body as one buffer, so a range response is limited in
+      // length: otherwise a range of a whole large video is read into memory at once. A media
+      // player requests the rest as it needs it.
+      max_range_length: Some(1024 * 1024),
     }
   }
 
@@ -338,6 +344,19 @@ impl BundleProtocolConfig {
   /// ```
   pub fn path_resolver(mut self, resolver: wvb::protocol::UriPathResolver) -> Self {
     self.path_resolver = Some(resolver);
+    self
+  }
+
+  pub fn part_size(mut self, size: usize) -> Self {
+    self.part_size = Some(size);
+    self
+  }
+
+  /// Caps the length of a range response (default: 1 MiB; `None` for no cap). A Tauri
+  /// response holds its whole body in memory, so an uncapped range of a large video is read at
+  /// once.
+  pub fn max_range_length(mut self, max_range_length: Option<u64>) -> Self {
+    self.max_range_length = max_range_length;
     self
   }
 }
@@ -430,6 +449,10 @@ impl ProtocolConfig {
         if let Some(resolver) = &config.path_resolver {
           p = p.set_path_resolver(resolver.clone());
         }
+        if let Some(part_size) = &config.part_size {
+          p = p.set_part_size(*part_size);
+        }
+        p = p.set_max_range_length(config.max_range_length);
         Arc::new(p)
       }
       Self::Proxy(config) => Arc::new(wvb::protocol::ProxyProtocol::new(config.resolver.clone())),

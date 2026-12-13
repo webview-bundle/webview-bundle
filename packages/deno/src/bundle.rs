@@ -1,20 +1,23 @@
+use crate::compression::Compression;
 use crate::error::ErrorCode;
 use crate::result::{
-  WvbResult, checksum_result, core_err, data_result, err_result, null_handle_err, ok_handle,
-  ok_result, wire_json,
+  WvbResult, core_err, data_result, err_result, null_handle_err, ok_handle, ok_result, wire_json,
 };
 use crate::{cstr, owned_bytes, runtime};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::collections::HashMap;
 use std::ffi::c_char;
+use std::ops::RangeInclusive;
 use std::sync::Arc;
+use tokio::fs::File;
+use tokio::sync::Mutex;
 use wvb::http;
 use wvb::source;
 use wvb::{
   AsyncBundleReader, AsyncBundleWriter, AsyncReader, AsyncWriter, Bundle as CoreBundle,
   BundleBuilder as CoreBundleBuilder, BundleDescriptor as CoreBundleDescriptor, BundleEntry,
-  BundleReader, BundleWriter, Index, Reader, Writer,
+  BundleReader, BundleWriter, EntryStream, Index, Reader, Writer,
 };
 
 /// The `.wvb` bundle format version.
@@ -54,13 +57,15 @@ impl From<&wvb::Header> for BundleHeader {
 }
 
 /// Metadata for a single file in a bundle's index. Sizes are byte counts (`offset`/`len` over the
-/// compressed data section; `contentLength` is the original, decompressed size).
+/// stored data, which is LZ4-compressed when `compression` is `lz4`, with `len` leaving out the
+/// chunk checksums; `contentLength` is the original size).
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct IndexEntry {
   pub offset: u32,
   pub len: u32,
   pub is_empty: bool,
+  pub compression: Compression,
   pub content_type: String,
   pub content_length: u32,
   pub headers: HashMap<String, String>,
@@ -79,10 +84,26 @@ impl From<&wvb::IndexEntry> for IndexEntry {
       offset: e.offset() as u32,
       len: e.len() as u32,
       is_empty: e.is_empty(),
+      compression: e.compression().into(),
       content_type: e.content_type().to_string(),
       content_length: e.content_length() as u32,
       headers,
     }
+  }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ByteRange {
+  #[specta(type = u32)]
+  pub start: u64,
+  #[specta(type = u32)]
+  pub end: u64,
+}
+
+impl From<ByteRange> for RangeInclusive<u64> {
+  fn from(value: ByteRange) -> Self {
+    value.start..=value.end
   }
 }
 
@@ -107,6 +128,10 @@ pub(crate) struct WvbDescriptor {
 
 pub(crate) struct WvbLoadedDescriptor {
   pub(crate) inner: Arc<source::LoadedDescriptor>,
+}
+
+pub(crate) struct WvbEntryStream {
+  inner: Arc<Mutex<Option<EntryStream<File>>>>,
 }
 
 /// A bundle's index as `{ path: IndexEntry }` JSON — the flattened shape `@wvb/deno` reads.
@@ -240,25 +265,6 @@ pub unsafe extern "C" fn wvb_bundle_get_data(
   }
 }
 
-/// Read the stored checksum of the entry data for `path` (json `number` | `null`).
-///
-/// # Safety
-/// `bundle` must be a valid `WvbBundle`; `path` a valid C string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn wvb_bundle_get_data_checksum(
-  bundle: *const WvbBundle,
-  path: *const c_char,
-) -> *mut WvbResult {
-  let Some(bundle) = (unsafe { bundle.as_ref() }) else {
-    return null_handle_err("bundle");
-  };
-  let path = unsafe { cstr(path) };
-  match bundle.inner.get_data_checksum(&path) {
-    Ok(checksum) => checksum_result(checksum),
-    Err(e) => core_err(e),
-  }
-}
-
 /// The bundle header as `{ version, indexEndOffset, indexSize }` JSON.
 ///
 /// # Safety
@@ -305,11 +311,12 @@ pub extern "C" fn wvb_bundle_builder_new() -> *mut WvbBundleBuilder {
 
 /// Add or replace an entry. `content_type` empty falls back to `application/octet-stream`
 /// (`@wvb/deno` fills in a type from the path); `headers_json` is null/empty or a `{ name: value }`
-/// object. The result's json is `true` when an existing entry was replaced.
+/// object; `compression` is `no` or `lz4`, null/empty meaning `lz4`. The result's json is `true`
+/// when an existing entry was replaced.
 ///
 /// # Safety
 /// `builder` must be a valid `WvbBundleBuilder`; `path`/`content_type` valid C strings; `data` null
-/// or `data_len` readable bytes; `headers_json` null or a valid C string.
+/// or `data_len` readable bytes; `headers_json` and `compression` null or valid C strings.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wvb_bundle_builder_insert_entry(
   builder: *const WvbBundleBuilder,
@@ -318,6 +325,7 @@ pub unsafe extern "C" fn wvb_bundle_builder_insert_entry(
   data_len: usize,
   content_type: *const c_char,
   headers_json: *const c_char,
+  compression: *const c_char,
 ) -> *mut WvbResult {
   let Some(builder) = (unsafe { builder.as_ref() }) else {
     return null_handle_err("bundle builder");
@@ -344,7 +352,17 @@ pub unsafe extern "C" fn wvb_bundle_builder_insert_entry(
       }
     }
   };
-  let entry = BundleEntry::new(&bytes, content_type, headers);
+  let compression = match unsafe { cstr(compression) }.as_str() {
+    "" | "lz4" => wvb::Compression::Lz4,
+    "no" => wvb::Compression::No,
+    other => {
+      return err_result(
+        ErrorCode::InvalidRequest,
+        format!("invalid entry compression: {other}"),
+      );
+    }
+  };
+  let entry = BundleEntry::new(&bytes, compression, content_type, headers, None);
   let Ok(mut guard) = builder.inner.lock() else {
     return err_result(ErrorCode::Unknown, "bundle builder is poisoned".to_string());
   };
@@ -482,30 +500,6 @@ pub unsafe extern "C" fn wvb_descriptor_get_data(
 }
 
 /// # Safety
-/// `descriptor` must be a valid `WvbDescriptor`; `filepath`/`path` valid C strings.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn wvb_descriptor_get_data_checksum(
-  descriptor: *const WvbDescriptor,
-  filepath: *const c_char,
-  path: *const c_char,
-) -> *mut WvbResult {
-  let Some(descriptor) = (unsafe { descriptor.as_ref() }).map(|h| h.inner.clone()) else {
-    return null_handle_err("descriptor");
-  };
-  let filepath = unsafe { cstr(filepath) };
-  let path = unsafe { cstr(path) };
-  match runtime().block_on(async move {
-    let file = tokio::fs::File::open(&filepath)
-      .await
-      .map_err(wvb::Error::from)?;
-    descriptor.async_get_data_checksum(file, &path).await
-  }) {
-    Ok(checksum) => checksum_result(checksum),
-    Err(e) => core_err(e),
-  }
-}
-
-/// # Safety
 /// `descriptor` must be a valid `WvbDescriptor`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wvb_descriptor_header(descriptor: *const WvbDescriptor) -> *mut WvbResult {
@@ -557,20 +551,111 @@ pub unsafe extern "C" fn wvb_loaded_descriptor_get_data(
   }
 }
 
-/// # Safety
-/// `descriptor` must be a valid `WvbLoadedDescriptor`; `path` a valid C string.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn wvb_loaded_descriptor_get_data_checksum(
+pub unsafe extern "C" fn wvb_loaded_descriptor_get_data_ranges(
   descriptor: *const WvbLoadedDescriptor,
   path: *const c_char,
+  ranges_json: *const c_char,
 ) -> *mut WvbResult {
   let Some(descriptor) = (unsafe { descriptor.as_ref() }).map(|h| h.inner.clone()) else {
     return null_handle_err("loaded descriptor");
   };
   let path = unsafe { cstr(path) };
-  match runtime().block_on(async move { descriptor.get_data_checksum(&path).await }) {
-    Ok(checksum) => checksum_result(checksum),
+  let ranges: Vec<ByteRange> = match serde_json::from_str(&unsafe { cstr(ranges_json) }) {
+    Ok(ranges) => ranges,
+    Err(e) => {
+      return err_result(
+        ErrorCode::InvalidRequest,
+        format!("invalid byte ranges: {e}"),
+      );
+    }
+  };
+  let ranges = ranges.into_iter().map(Into::into).collect::<Vec<_>>();
+  match runtime().block_on(async move { descriptor.get_data_ranges(&path, &ranges).await }) {
+    Ok(Some(parts)) => {
+      let lengths = parts.iter().map(Vec::len).collect::<Vec<_>>();
+      ok_result(serde_json::json!(lengths), parts.concat())
+    }
+    Ok(None) => ok_result(serde_json::Value::Null, Vec::new()),
     Err(e) => core_err(e),
+  }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wvb_loaded_descriptor_stream_data(
+  descriptor: *const WvbLoadedDescriptor,
+  path: *const c_char,
+  range_json: *const c_char,
+  part_size: i64,
+) -> *mut WvbResult {
+  let Some(descriptor) = (unsafe { descriptor.as_ref() }).map(|h| h.inner.clone()) else {
+    return null_handle_err("loaded descriptor");
+  };
+  let path = unsafe { cstr(path) };
+  let range_raw = unsafe { cstr(range_json) };
+  let range = if range_raw.is_empty() {
+    None
+  } else {
+    match serde_json::from_str::<ByteRange>(&range_raw) {
+      Ok(range) => Some(range.into()),
+      Err(e) => {
+        return err_result(
+          ErrorCode::InvalidRequest,
+          format!("invalid byte range: {e}"),
+        );
+      }
+    }
+  };
+  let part_size = usize::try_from(part_size).unwrap_or(wvb::DEFAULT_STREAM_PART_SIZE);
+  match runtime().block_on(async move { descriptor.stream_data(&path, range).await }) {
+    Ok(Some(stream)) => ok_handle(Box::into_raw(Box::new(WvbEntryStream {
+      inner: Arc::new(Mutex::new(Some(stream.set_part_size(part_size)))),
+    }))),
+    Ok(None) => ok_result(serde_json::Value::Null, Vec::new()),
+    Err(e) => core_err(e),
+  }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wvb_entry_stream_remaining(
+  stream: *const WvbEntryStream,
+) -> *mut WvbResult {
+  let Some(stream) = (unsafe { stream.as_ref() }).map(|h| h.inner.clone()) else {
+    return null_handle_err("entry stream");
+  };
+  let remaining = runtime().block_on(async move {
+    let inner = stream.lock().await;
+    inner.as_ref().map_or(0, |x| x.remaining())
+  });
+  ok_result(serde_json::json!(remaining), Vec::new())
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wvb_entry_stream_next_part(
+  stream: *const WvbEntryStream,
+) -> *mut WvbResult {
+  let Some(stream) = (unsafe { stream.as_ref() }).map(|h| h.inner.clone()) else {
+    return null_handle_err("entry stream");
+  };
+  let part = runtime().block_on(async move {
+    let mut inner = stream.lock().await;
+    let Some(mut stream) = inner.take() else {
+      return Ok(None);
+    };
+    let part = stream.next_part().await?;
+    *inner = Some(stream);
+    Ok(part)
+  });
+  match part {
+    Ok(part) => data_result(part),
+    Err(e) => core_err(e),
+  }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wvb_entry_stream_free(handle: *mut WvbEntryStream) {
+  if !handle.is_null() {
+    drop(unsafe { Box::from_raw(handle) });
   }
 }
 

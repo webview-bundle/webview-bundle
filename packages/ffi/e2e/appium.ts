@@ -4,8 +4,16 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { noop } from 'es-toolkit';
 import { execa, type ResultPromise } from 'execa';
+import { Agent, setGlobalDispatcher } from 'undici';
 
 export const APPIUM_PORT = 4723;
+
+// WebdriverIO sends its requests through an `Agent` of its own, timed out after
+// `connectionRetryTimeout`, only while the global dispatcher is a plain `Agent`; any other one it
+// uses as is. Node 26's `fetch` (as in `waitForAppiumServer`) installs one that isn't, whose
+// headers timeout is undici's default 300s, so a session request outlasting that, as one building
+// WebDriverAgent on CI can, fails with `UND_ERR_HEADERS_TIMEOUT`.
+setGlobalDispatcher(new Agent());
 
 if (!process.env.APPIUM_HOME) {
   process.env.APPIUM_HOME = path.join(os.homedir(), '.appium');
