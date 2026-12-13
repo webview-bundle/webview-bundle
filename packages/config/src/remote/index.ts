@@ -11,6 +11,7 @@ export type {
   ResolvedSignatureConfig,
   SignatureAlgorithm,
   SignatureConfig,
+  SignatureMlDsaSigningKeyConfig,
   SignatureSignConfig,
   SignatureSigner,
   SignatureSignFn,

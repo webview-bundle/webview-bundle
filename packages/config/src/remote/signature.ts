@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer';
+import process from 'node:process';
 
 export type SigningKeyFormat = 'pkcs8' | 'jwk' | 'raw-seed';
 
@@ -8,7 +9,15 @@ export type SignatureSigningKeyConfig =
       data: JsonWebKey;
     }
   | {
-      format: Exclude<SigningKeyFormat, 'jwk'>;
+      format: 'pkcs8';
+      data: Buffer;
+    };
+
+/** An ML-DSA private key, which also comes as `raw-seed`: its 32-byte seed. */
+export type SignatureMlDsaSigningKeyConfig =
+  | SignatureSigningKeyConfig
+  | {
+      format: 'raw-seed';
       data: Buffer;
     };
 
@@ -31,7 +40,7 @@ export type SignatureSignConfig =
     }
   | {
       algorithm: 'ml-dsa-44' | 'ml-dsa-65' | 'ml-dsa-87';
-      key: SignatureSigningKeyConfig;
+      key: SignatureMlDsaSigningKeyConfig;
     };
 
 export type SignatureAlgorithm = SignatureSignConfig['algorithm'];
@@ -81,6 +90,9 @@ async function sign(
   }
 
   const { key } = signer;
+  if (isMlDsa(signer.algorithm)) {
+    assertWebCryptoMlDsa(signer.algorithm);
+  }
   const signingKey =
     key.format === 'jwk'
       ? await crypto.subtle.importKey(key.format, key.data, importKeyAlg(signer), true, ['sign'])
@@ -187,5 +199,20 @@ function signAlg(
       return { name: 'ML-DSA-65' };
     case 'ml-dsa-87':
       return { name: 'ML-DSA-87' };
+  }
+}
+
+function isMlDsa(algorithm: SignatureAlgorithm): boolean {
+  return algorithm === 'ml-dsa-44' || algorithm === 'ml-dsa-65' || algorithm === 'ml-dsa-87';
+}
+
+// Node.js has ML-DSA in WebCrypto from v24.7.0 (nodejs/node#59365).
+function assertWebCryptoMlDsa(algorithm: SignatureAlgorithm): void {
+  const version = process.versions.node;
+  const [major = 0, minor = 0] = version.split('.').map(Number);
+  if (major < 24 || (major === 24 && minor < 7)) {
+    throw new Error(
+      `Signing with ${algorithm} needs Node.js 24.7.0 or later, but this is Node.js ${version}`
+    );
   }
 }

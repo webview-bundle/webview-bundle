@@ -10,24 +10,34 @@ import { getSignatureValue } from '@wvb/config/remote';
 import { describe, expect, it, vi } from 'vitest';
 import { awsKmsSignatureSigner } from './signature.js';
 
+const KEY_ARN = 'arn:aws:kms:us-east-1:123456789012:key/a';
+
 function mockKms(params: {
-  keySpec?: KeySpec;
+  keySpec?: KeySpec | ((keyId: string) => KeySpec | undefined);
   signature: Uint8Array | ((message: Uint8Array) => Uint8Array);
+  signedKeyId?: () => string;
 }) {
   const kmsClient = new KMSClient({ region: 'us-east-1' });
   const send = vi.spyOn(kmsClient, 'send').mockImplementation(async (command: unknown) => {
     if (command instanceof GetPublicKeyCommand) {
-      return { KeySpec: params.keySpec };
+      const { keySpec } = params;
+      return { KeySpec: typeof keySpec === 'function' ? keySpec(command.input.KeyId!) : keySpec };
     }
     if (command instanceof SignCommand) {
       const { signature } = params;
       return {
+        KeyId: params.signedKeyId?.() ?? KEY_ARN,
         Signature: typeof signature === 'function' ? signature(command.input.Message!) : signature,
       };
     }
     throw new Error('Unexpected KMS command');
   });
   return { kmsClient, send };
+}
+
+function lastSignInputOf(send: ReturnType<typeof mockKms>['send']) {
+  const signs = send.mock.calls.map(([command]) => command).filter(c => c instanceof SignCommand);
+  return signs.at(-1)!.input;
 }
 
 function commandsOf(send: ReturnType<typeof mockKms>['send']) {
@@ -47,7 +57,7 @@ describe('message', () => {
 
     await awsKmsSignatureSigner({ kmsClient, keyId: 'key', algorithm })({ message });
 
-    expect(send.mock.calls.at(-1)![0].input).toEqual({
+    expect(lastSignInputOf(send)).toEqual({
       KeyId: 'key',
       Message: new Uint8Array(createHash(hash).update(message).digest()),
       MessageType: 'DIGEST',
@@ -62,7 +72,7 @@ describe('message', () => {
       const sign = awsKmsSignatureSigner({ kmsClient, keyId: 'key', algorithm });
 
       await sign({ message: Buffer.alloc(4096, 'a') });
-      expect(send.mock.calls.at(-1)![0].input).toMatchObject({
+      expect(lastSignInputOf(send)).toMatchObject({
         MessageType: 'RAW',
         Message: new Uint8Array(Buffer.alloc(4096, 'a')),
       });
@@ -106,8 +116,8 @@ describe('algorithm', () => {
     })({ message: Buffer.from('update') });
 
     expect(signed).toEqual({ algorithm: known, signature: 'AQID' });
-    expect(send.mock.calls[0]![0].input).toEqual({ KeyId: 'key' });
-    expect(commandsOf(send)).toEqual(['GetPublicKeyCommand', 'SignCommand']);
+    expect(commandsOf(send)).toEqual(['SignCommand', 'GetPublicKeyCommand']);
+    expect(send.mock.calls[1]![0].input).toEqual({ KeyId: KEY_ARN });
   });
 
   it.each([
@@ -150,12 +160,58 @@ describe('algorithm', () => {
     await sign({ message: Buffer.from('one') });
     await sign({ message: Buffer.from('two') });
 
-    expect(commandsOf(send)).toEqual(['GetPublicKeyCommand', 'SignCommand', 'SignCommand']);
+    expect(commandsOf(send)).toEqual(['SignCommand', 'GetPublicKeyCommand', 'SignCommand']);
+  });
+
+  it('reads the spec of the key an alias points to when it signs', async () => {
+    const signedKeyIds = [
+      'arn:aws:kms:us-east-1:123456789012:key/a',
+      'arn:aws:kms:us-east-1:123456789012:key/b',
+      'arn:aws:kms:us-east-1:123456789012:key/a',
+    ];
+    const keySpecs: Record<string, KeySpec> = {
+      'arn:aws:kms:us-east-1:123456789012:key/a': 'ML_DSA_44',
+      'arn:aws:kms:us-east-1:123456789012:key/b': 'ML_DSA_65',
+    };
+    const { kmsClient, send } = mockKms({
+      keySpec: keyId => keySpecs[keyId],
+      signature: new Uint8Array([1]),
+      signedKeyId: () => signedKeyIds.shift()!,
+    });
+    const sign = awsKmsSignatureSigner({
+      kmsClient,
+      keyId: 'alias/wvb-update',
+      algorithm: 'ML_DSA_SHAKE_256',
+    });
+
+    expect(await sign({ message: Buffer.from('one') })).toMatchObject({ algorithm: 'ml-dsa-44' });
+    expect(await sign({ message: Buffer.from('two') })).toMatchObject({ algorithm: 'ml-dsa-65' });
+    expect(await sign({ message: Buffer.from('three') })).toMatchObject({
+      algorithm: 'ml-dsa-44',
+    });
+    expect(
+      send.mock.calls
+        .map(([command]) => command)
+        .filter(command => command instanceof GetPublicKeyCommand)
+        .map(command => command.input)
+    ).toEqual([
+      { KeyId: 'arn:aws:kms:us-east-1:123456789012:key/a' },
+      { KeyId: 'arn:aws:kms:us-east-1:123456789012:key/b' },
+    ]);
   });
 
   it('reads the key spec again after reading it fails', async () => {
-    const { kmsClient, send } = mockKms({ keySpec: 'ML_DSA_65', signature: new Uint8Array([1]) });
-    send.mockRejectedValueOnce(new Error('AccessDeniedException'));
+    let reads = 0;
+    const { kmsClient } = mockKms({
+      keySpec: () => {
+        reads += 1;
+        if (reads === 1) {
+          throw new Error('AccessDeniedException');
+        }
+        return 'ML_DSA_65';
+      },
+      signature: new Uint8Array([1]),
+    });
     const sign = awsKmsSignatureSigner({ kmsClient, keyId: 'key', algorithm: 'ML_DSA_SHAKE_256' });
 
     await expect(sign({ message: Buffer.from('one') })).rejects.toThrow('AccessDeniedException');
@@ -211,7 +267,7 @@ describe('ECDSA', () => {
     }
   );
 
-  it('pads short integers and drops the sign byte of long ones', async () => {
+  it('pads integers shorter than the curve', async () => {
     // SEQUENCE { INTEGER 0x01, INTEGER 0x00ff } — `s` has a leading zero to keep it positive.
     const der = new Uint8Array([0x30, 0x07, 0x02, 0x01, 0x01, 0x02, 0x02, 0x00, 0xff]);
     const { kmsClient } = mockKms({ signature: der });
@@ -226,6 +282,22 @@ describe('ECDSA', () => {
     expect(signature).toEqual(
       Buffer.concat([Buffer.alloc(47), Buffer.from([0x01]), Buffer.alloc(47), Buffer.from([0xff])])
     );
+  });
+
+  it('drops the sign byte of an integer as long as the curve', async () => {
+    // `r` is 48 bytes with its top bit set, so DER encodes it in 49 with a leading zero.
+    const r = Buffer.concat([Buffer.from([0x80]), Buffer.alloc(47, 0x01)]);
+    const der = new Uint8Array([0x30, 0x36, 0x02, 0x31, 0x00, ...r, 0x02, 0x01, 0x01]);
+    const { kmsClient } = mockKms({ signature: der });
+
+    const signed = await awsKmsSignatureSigner({
+      kmsClient,
+      keyId: 'key',
+      algorithm: 'ECDSA_SHA_384',
+    })({ message: Buffer.from('update') });
+
+    const signature = Buffer.from((signed as { signature: string }).signature, 'base64');
+    expect(signature).toEqual(Buffer.concat([r, Buffer.alloc(47), Buffer.from([0x01])]));
   });
 
   it.each([

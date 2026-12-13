@@ -5,28 +5,40 @@ import type { SignatureAlgorithm, SignatureSignFn } from '@wvb/config/remote';
 import { type AwsKmsClientConfigLike, getKmsClient } from './sdk.js';
 
 export interface AwsKmsSignatureSignerConfig extends AwsKmsClientConfigLike {
+  /** The KMS key to sign with: its ID, ARN, alias name or alias ARN. */
   keyId: string;
+  /**
+   * The KMS signing algorithm.
+   *
+   * A signature apps can verify with one of their algorithms is stored as that algorithm, and any
+   * other as `custom`. `ECDSA_SHA_256` and `ML_DSA_SHAKE_256` sign with more than one key spec, so
+   * with these the signer also reads the key's spec, which needs `kms:GetPublicKey` on the key as
+   * well as `kms:Sign`.
+   */
   algorithm: SigningAlgorithmSpec;
 }
 
 const AWS_KMS_MAX_RAW_MESSAGE_LENGTH = 4096;
 
 export function awsKmsSignatureSigner(config: AwsKmsSignatureSignerConfig): SignatureSignFn {
-  let knownAlgorithm: Promise<SignatureAlgorithm | null> | undefined;
+  // By the key KMS signed with, which an alias can point elsewhere between signatures.
+  const knownAlgorithms = new Map<string, Promise<SignatureAlgorithm | null>>();
 
   return async function sign(params) {
     const kms = await getKmsClient(config);
-    knownAlgorithm ??= getKnownAlgorithm(kms, config).catch(error => {
-      knownAlgorithm = undefined;
-      throw error;
-    });
-    const algorithm = await knownAlgorithm;
     const command = await getSignCommand(config, params.message);
     const output = await kms.send(command);
-    const { Signature: signature } = output;
+    const { Signature: signature, KeyId: signedKeyId = config.keyId } = output;
     if (signature == null) {
       throw new Error('Signature not found in KMS response');
     }
+    let knownAlgorithm = knownAlgorithms.get(signedKeyId);
+    if (knownAlgorithm == null) {
+      knownAlgorithm = getKnownAlgorithm(kms, config.algorithm, signedKeyId);
+      knownAlgorithms.set(signedKeyId, knownAlgorithm);
+      knownAlgorithm.catch(() => knownAlgorithms.delete(signedKeyId));
+    }
+    const algorithm = await knownAlgorithm;
     if (algorithm == null) {
       return Buffer.from(signature).toString('base64');
     }
@@ -99,7 +111,8 @@ function getHash(algorithm: SigningAlgorithmSpec): 'sha256' | 'sha384' | 'sha512
 /** The algorithm apps verify a signature with, or `null` when they have none for it. */
 async function getKnownAlgorithm(
   kms: KMSClient,
-  { keyId, algorithm }: AwsKmsSignatureSignerConfig
+  algorithm: SigningAlgorithmSpec,
+  keyId: string
 ): Promise<SignatureAlgorithm | null> {
   switch (algorithm) {
     case 'RSASSA_PKCS1_V1_5_SHA_256':

@@ -20,6 +20,8 @@ pub use error::{Error, Result};
 pub use state::default_error_response;
 /// Re-export of the Webview Bundle core crate used by this plugin.
 pub use wvb;
+/// Signature verifiers for the updater.
+pub use wvb::signature;
 
 use state::WebviewBundle;
 
