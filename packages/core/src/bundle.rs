@@ -5,6 +5,7 @@ use crate::index::{Index, IndexEntry, IndexReadOptions, IndexReader, IndexWriter
 use crate::reader::Reader;
 use crate::writer::Writer;
 use std::io::{Cursor, Read, Seek, SeekFrom, Write};
+#[cfg(feature = "async")]
 use std::ops::RangeInclusive;
 
 #[cfg(feature = "async")]
@@ -322,6 +323,8 @@ pub const DEFAULT_STREAM_PART_SIZE: usize = 1024 * 1024;
 #[derive(Debug, Clone, Copy)]
 struct Chunk {
   /// Offset of the stored chunk within the entry's data, counting the checksums before it.
+  // Only read by the async readers.
+  #[cfg_attr(not(feature = "async"), allow(dead_code))]
   offset: u64,
   /// Stored length, without the checksum.
   len: usize,
@@ -454,6 +457,7 @@ async fn async_read_chunk_bytes<R: AsyncRead + Unpin>(
   }
 }
 
+#[cfg(feature = "async")]
 fn check_range(entry: &IndexEntry, range: &RangeInclusive<u64>) -> crate::Result<()> {
   let len = entry.content_length();
   if range.start() > range.end() || *range.end() >= len {
@@ -469,6 +473,7 @@ fn check_range(entry: &IndexEntry, range: &RangeInclusive<u64>) -> crate::Result
   Ok(())
 }
 
+#[cfg(feature = "async")]
 fn covered_chunks<'a>(
   chunks: &'a [Chunk],
   chunk_size: u32,

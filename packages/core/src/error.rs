@@ -186,6 +186,7 @@ impl Error {
     Self::CompressionDecode(error.into())
   }
 
+  #[cfg(feature = "source")]
   pub(crate) fn invalid_filepath(filepath: impl Into<String>) -> Self {
     Self::InvalidFilepath(filepath.into())
   }
