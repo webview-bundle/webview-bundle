@@ -262,6 +262,7 @@ jobs:
             packages/deno/.output/wvb_deno-*.dll
             packages/deno/.output/*.sha256
           if-no-files-found: error
+          include-hidden-files: true
 
   release:
     runs-on: ubuntu-latest
