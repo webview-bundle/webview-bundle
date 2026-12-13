@@ -213,6 +213,24 @@ async function sha256Hex(data: Uint8Array<ArrayBuffer>): Promise<string> {
   return Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
+/** An ML-DSA key pair plus a signer over the raw update body, for the signature tests. */
+export async function mlDsaSigner(name: 'ML-DSA-44' | 'ML-DSA-65' | 'ML-DSA-87'): Promise<{
+  publicKeyDer: Uint8Array<ArrayBuffer>;
+  publicKeyRaw: Uint8Array<ArrayBuffer>;
+  sign: UpdateSigner;
+}> {
+  const keyPair = (await crypto.subtle.generateKey({ name }, true, [
+    'sign',
+    'verify',
+  ])) as CryptoKeyPair;
+  return {
+    publicKeyDer: new Uint8Array(await crypto.subtle.exportKey('spki', keyPair.publicKey)),
+    publicKeyRaw: new Uint8Array(await crypto.subtle.exportKey('raw-public', keyPair.publicKey)),
+    sign: async ({ body }) =>
+      encodeBase64(new Uint8Array(await crypto.subtle.sign({ name }, keyPair.privateKey, body))),
+  };
+}
+
 /** An ed25519 key pair plus a signer over the raw update body, for the signature tests. */
 export async function ed25519Signer(): Promise<{
   publicKeyDer: Uint8Array<ArrayBuffer>;

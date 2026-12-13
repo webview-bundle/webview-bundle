@@ -1100,7 +1100,13 @@ export type SignatureAlgorithm = /** RSA PKCS#1 v1.5 signature scheme */
 /** ECDSA with P-384 curve (secp384r1) */
 'ecdsa-secp384r1'|
 /** Ed25519 */
-'ed25519';
+'ed25519'|
+/** ML-DSA-44 (FIPS 204) post-quantum signature */
+'ml-dsa-44'|
+/** ML-DSA-65 (FIPS 204) post-quantum signature */
+'ml-dsa-65'|
+/** ML-DSA-87 (FIPS 204) post-quantum signature */
+'ml-dsa-87';
 
 /**
  * Configuration for signature verification.
@@ -1147,7 +1153,7 @@ export interface SignatureKeyData {
  *   data: derKey,
  * };
  *
- * // Raw bytes (Ed25519 only)
+ * // Raw bytes (Ed25519 and ML-DSA)
  * const rawKey = new Uint8Array(32);
  * const config3 = {
  *   format: 'raw',
@@ -1165,7 +1171,10 @@ export type SignatureKeyFormat = /** SubjectPublicKeyInfo DER format (binary) */
 'pkcs1_pem'|
 /** SEC1 format (ECDSA only| binary) */
 'sec1'|
-/** Raw key bytes (Ed25519 only| 32 bytes) */
+/**
+ * Raw key bytes (Ed25519: 32 bytes; ML-DSA: the FIPS 204 encoded public key that WebCrypto
+ * exports as `raw-public`)
+ */
 'raw';
 
 export interface SignatureVerifyKey {

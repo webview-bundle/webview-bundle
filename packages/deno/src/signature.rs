@@ -4,7 +4,8 @@ use base64ct::{Base64, Encoding};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use wvb::signature::{
-  self, EcdsaSecp256r1, EcdsaSecp384r1, Ed25519, RsaPkcs1V15Sha256, RsaPssSha256,
+  self, EcdsaSecp256r1, EcdsaSecp384r1, Ed25519, MlDsa44, MlDsa65, MlDsa87, RsaPkcs1V15Sha256,
+  RsaPssSha256,
 };
 
 /// Digital signature algorithm for bundle verification. The wire strings match `@wvb/node`'s
@@ -21,6 +22,15 @@ pub enum SignatureAlgorithm {
   EcdsaSecp384r1,
   #[serde(rename = "ed25519")]
   Ed25519,
+  /// ML-DSA-44 (FIPS 204), post-quantum.
+  #[serde(rename = "ml-dsa-44")]
+  MlDsa44,
+  /// ML-DSA-65 (FIPS 204), post-quantum.
+  #[serde(rename = "ml-dsa-65")]
+  MlDsa65,
+  /// ML-DSA-87 (FIPS 204), post-quantum.
+  #[serde(rename = "ml-dsa-87")]
+  MlDsa87,
 }
 
 /// Format of the public key used for signature verification.
@@ -36,6 +46,8 @@ pub enum SignatureKeyFormat {
   Pkcs1Pem,
   #[serde(rename = "sec1")]
   Sec1,
+  /// Ed25519: 32 bytes. ML-DSA: the public key as FIPS 204 encodes it, as WebCrypto exports it as
+  /// `raw-public`.
   #[serde(rename = "raw")]
   Raw,
 }
@@ -151,10 +163,58 @@ impl TryFrom<&SignatureKey> for signature::SignatureVerify {
       (SignatureAlgorithm::RsaPssSha256, SignatureKeyFormat::SpkiPem) => {
         Self::RsaPssSha256(RsaPssSha256::from_public_key_pem(&key.data).map_err(invalid)?)
       }
+      (SignatureAlgorithm::MlDsa44, format) => Self::MlDsa44(
+        ml_dsa_key(
+          key,
+          MlDsa44::from_public_key_bytes,
+          MlDsa44::from_public_key_der,
+          MlDsa44::from_public_key_pem,
+        )
+        .ok_or_else(|| unsupported(*algorithm, format))??,
+      ),
+      (SignatureAlgorithm::MlDsa65, format) => Self::MlDsa65(
+        ml_dsa_key(
+          key,
+          MlDsa65::from_public_key_bytes,
+          MlDsa65::from_public_key_der,
+          MlDsa65::from_public_key_pem,
+        )
+        .ok_or_else(|| unsupported(*algorithm, format))??,
+      ),
+      (SignatureAlgorithm::MlDsa87, format) => Self::MlDsa87(
+        ml_dsa_key(
+          key,
+          MlDsa87::from_public_key_bytes,
+          MlDsa87::from_public_key_der,
+          MlDsa87::from_public_key_pem,
+        )
+        .ok_or_else(|| unsupported(*algorithm, format))??,
+      ),
       (algorithm, format) => return Err(unsupported(*algorithm, format)),
     };
     Ok(verify)
   }
+}
+
+/// An ML-DSA key, from the formats WebCrypto exports: `raw` (`raw-public`), `spki_der` and
+/// `spki_pem`. `None` for any other format.
+fn ml_dsa_key<K>(
+  key: &SignatureKeyData,
+  from_raw: fn(&[u8]) -> Result<K, wvb::Error>,
+  from_der: fn(&[u8]) -> Result<K, wvb::Error>,
+  from_pem: fn(&str) -> Result<K, wvb::Error>,
+) -> Option<Result<K, String>> {
+  let key = match key.format {
+    SignatureKeyFormat::Raw => key
+      .bytes()
+      .and_then(|x| from_raw(&x).map_err(|e| e.to_string())),
+    SignatureKeyFormat::SpkiDer => key
+      .bytes()
+      .and_then(|x| from_der(&x).map_err(|e| e.to_string())),
+    SignatureKeyFormat::SpkiPem => from_pem(&key.data).map_err(|e| e.to_string()),
+    _ => return None,
+  };
+  Some(key)
 }
 
 impl TryFrom<&SignatureVerifyKey> for signature::SignatureVerifyKey {

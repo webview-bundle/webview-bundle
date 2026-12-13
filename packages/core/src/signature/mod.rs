@@ -7,6 +7,7 @@
 //! - `signature-ecdsa-secp256r1` - ECDSA with P-256 curve
 //! - `signature-ecdsa-secp384r1` - ECDSA with P-384 curve
 //! - `signature-ed25519` - Ed25519 signatures
+//! - `signature-ml-dsa` - ML-DSA-44, ML-DSA-65 and ML-DSA-87 (FIPS 204) (post-quantum signatures)
 //! - `signature-rsa-pkcs1-v1_5-sha256` - RSA PKCS#1 v1.5 (sha256)
 //! - `signature-rsa-pss-sha256` - RSA-PSS (sha256)
 //!
@@ -87,6 +88,8 @@ mod ecdsa_secp256r1;
 mod ecdsa_secp384r1;
 #[cfg(feature = "signature-ed25519")]
 mod ed25519;
+#[cfg(feature = "signature-ml-dsa")]
+mod ml_dsa;
 #[cfg(feature = "signature-rsa-pkcs1-v1_5-sha256")]
 mod rsa_pkcs1_v1_5_sha256;
 #[cfg(feature = "signature-rsa-pss-sha256")]
@@ -100,6 +103,8 @@ pub use ecdsa_secp256r1::*;
 pub use ecdsa_secp384r1::*;
 #[cfg(feature = "signature-ed25519")]
 pub use ed25519::*;
+#[cfg(feature = "signature-ml-dsa")]
+pub use ml_dsa::{MlDsa44, MlDsa65, MlDsa87};
 #[cfg(feature = "signature-rsa-pkcs1-v1_5-sha256")]
 pub use rsa_pkcs1_v1_5_sha256::*;
 #[cfg(feature = "signature-rsa-pss-sha256")]

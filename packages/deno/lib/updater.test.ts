@@ -12,6 +12,7 @@ import {
   buildBundleData,
   ed25519Signer,
   loadTestLib,
+  mlDsaSigner,
   startUpdateServer,
   tempDir,
   type UpdateServer,
@@ -199,6 +200,58 @@ Deno.test('Updater verifies a signed update against the configured key', async (
     server.lastRequest?.headers.get('wvb-expect-signature'),
     'key_id="2026-08", alg="ed25519"'
   );
+});
+
+Deno.test('Updater verifies an update signed with ML-DSA', async () => {
+  for (const [name, algorithm] of [
+    ['ML-DSA-44', 'ml-dsa-44'],
+    ['ML-DSA-65', 'ml-dsa-65'],
+    ['ML-DSA-87', 'ml-dsa-87'],
+  ] as const) {
+    const { publicKeyDer, publicKeyRaw, sign } = await mlDsaSigner(name);
+    for (const key of [
+      { format: 'raw', data: publicKeyRaw },
+      { format: 'spki_der', data: publicKeyDer },
+    ] as const) {
+      await using server = startUpdateServer();
+      server.bundles = [servedBundle('app', '1.0.0')];
+      server.signer = sign;
+      using ctx = setup(server, {
+        signature: { keys: [{ id: 'pq', verify: { algorithm, key } }] },
+      });
+
+      const update = await ctx.updater.getUpdate({ expectSignatureKeyId: 'pq' });
+      assertEquals(update?.bundles, [{ name: 'app', version: '1.0.0' }], `${name} ${key.format}`);
+      assertEquals(
+        server.lastRequest?.headers.get('wvb-expect-signature'),
+        `key_id="pq", alg="${algorithm}"`
+      );
+    }
+  }
+});
+
+Deno.test('Updater refuses an update signed by the wrong ML-DSA key', async () => {
+  const signer = await mlDsaSigner('ML-DSA-65');
+  const other = await mlDsaSigner('ML-DSA-65');
+  await using server = startUpdateServer();
+  server.bundles = [servedBundle('app', '1.0.0')];
+  server.signer = signer.sign;
+  using ctx = setup(server, {
+    signature: {
+      keys: [
+        {
+          id: 'pq',
+          verify: { algorithm: 'ml-dsa-65', key: { format: 'raw', data: other.publicKeyRaw } },
+        },
+      ],
+    },
+  });
+
+  const error = await assertRejects(
+    () => ctx.updater.getUpdate({ expectSignatureKeyId: 'pq' }),
+    WebviewBundleError
+  );
+  assertEquals(error.code, 'core.signature_verify_failed');
 });
 
 Deno.test('Updater refuses an update signed by the wrong key', async () => {

@@ -232,12 +232,29 @@ signature?: UpdateSignature | null }
  * Digital signature algorithm for bundle verification. The wire strings match `@wvb/node`'s
  * `SignatureAlgorithm`.
  */
-export type SignatureAlgorithm = "rsa-pkcs1-v1_5-sha256" | "rsa-pss-sha256" | "ecdsa-secp256r1" | "ecdsa-secp384r1" | "ed25519"
+export type SignatureAlgorithm = "rsa-pkcs1-v1_5-sha256" | "rsa-pss-sha256" | "ecdsa-secp256r1" | "ecdsa-secp384r1" | "ed25519" |
+/**
+ * ML-DSA-44 (FIPS 204), post-quantum.
+ */
+"ml-dsa-44" |
+/**
+ * ML-DSA-65 (FIPS 204), post-quantum.
+ */
+"ml-dsa-65" |
+/**
+ * ML-DSA-87 (FIPS 204), post-quantum.
+ */
+"ml-dsa-87"
 
 /**
  * Format of the public key used for signature verification.
  */
-export type SignatureKeyFormat = "spki_der" | "spki_pem" | "pkcs1_der" | "pkcs1_pem" | "sec1" | "raw"
+export type SignatureKeyFormat = "spki_der" | "spki_pem" | "pkcs1_der" | "pkcs1_pem" | "sec1" |
+/**
+ * Ed25519: 32 bytes. ML-DSA: the public key as FIPS 204 encodes it, as WebCrypto exports it as
+ * `raw-public`.
+ */
+"raw"
 
 export type SourceConfig = { builtinDir: string; remoteDir: string; builtinManifestFilepath?: string | null; remoteManifestFilepath?: string | null; options?: SourceOptions | null }
 

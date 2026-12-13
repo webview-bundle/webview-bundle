@@ -26,6 +26,15 @@ pub enum SignatureAlgorithm {
   #[napi(value = "ed25519")]
   /// Ed25519
   Ed25519,
+  #[napi(value = "ml-dsa-44")]
+  /// ML-DSA-44 (FIPS 204) post-quantum signature
+  MlDsa44,
+  #[napi(value = "ml-dsa-65")]
+  /// ML-DSA-65 (FIPS 204) post-quantum signature
+  MlDsa65,
+  #[napi(value = "ml-dsa-87")]
+  /// ML-DSA-87 (FIPS 204) post-quantum signature
+  MlDsa87,
 }
 
 /// Format of the public key used for signature verification.
@@ -50,7 +59,7 @@ pub enum SignatureAlgorithm {
 ///   data: derKey,
 /// };
 ///
-/// // Raw bytes (Ed25519 only)
+/// // Raw Ed25519 public key (32 bytes); ML-DSA raw keys are 1,312 to 2,592 bytes
 /// const rawKey = new Uint8Array(32);
 /// const config3 = {
 ///   format: 'raw',
@@ -76,7 +85,8 @@ pub enum SignatureKeyFormat {
   /// SEC1 format (ECDSA only, binary)
   Sec1,
   #[napi(value = "raw")]
-  /// Raw key bytes (Ed25519 only, 32 bytes)
+  /// Raw key bytes (Ed25519: 32 bytes; ML-DSA: the FIPS 204 encoded public key that WebCrypto
+  /// exports as `raw-public`)
   Raw,
 }
 
@@ -294,6 +304,27 @@ impl FromNapiValue for SignatureVerify {
             }?;
             signature::SignatureVerify::RsaPssSha256(key)
           }
+          SignatureAlgorithm::MlDsa44 => signature::SignatureVerify::MlDsa44(ml_dsa_key(
+            env,
+            inner.key,
+            signature::MlDsa44::from_public_key_bytes,
+            signature::MlDsa44::from_public_key_der,
+            signature::MlDsa44::from_public_key_pem,
+          )?),
+          SignatureAlgorithm::MlDsa65 => signature::SignatureVerify::MlDsa65(ml_dsa_key(
+            env,
+            inner.key,
+            signature::MlDsa65::from_public_key_bytes,
+            signature::MlDsa65::from_public_key_der,
+            signature::MlDsa65::from_public_key_pem,
+          )?),
+          SignatureAlgorithm::MlDsa87 => signature::SignatureVerify::MlDsa87(ml_dsa_key(
+            env,
+            inner.key,
+            signature::MlDsa87::from_public_key_bytes,
+            signature::MlDsa87::from_public_key_der,
+            signature::MlDsa87::from_public_key_pem,
+          )?),
         },
         Either::B(inner) => {
           signature::SignatureVerify::Custom(Arc::new(move |message, signature| {
@@ -313,6 +344,28 @@ impl FromNapiValue for SignatureVerify {
       Ok(Self { inner: value })
     }
   }
+}
+
+/// An ML-DSA key, from the formats WebCrypto exports: `raw` (`raw-public`), `spki_der` and
+/// `spki_pem`.
+fn ml_dsa_key<K>(
+  env: sys::napi_env,
+  key: SignatureKeyData,
+  from_raw: fn(&[u8]) -> Result<K, wvb::Error>,
+  from_der: fn(&[u8]) -> Result<K, wvb::Error>,
+  from_pem: fn(&str) -> Result<K, wvb::Error>,
+) -> napi::Result<K> {
+  let key = match key.format {
+    SignatureKeyFormat::Raw => from_raw(&into_buffer_data(key.data)?),
+    SignatureKeyFormat::SpkiDer => from_der(&into_buffer_data(key.data)?),
+    SignatureKeyFormat::SpkiPem => from_pem(&into_string_data(env, key.data)?),
+    _ => {
+      return Err(napi::Error::from(crate::Error::invalid_signature_key(
+        "unsupported key format",
+      )));
+    }
+  };
+  key.map_err(crate::Error::from).map_err(napi::Error::from)
 }
 
 // A key whose data type doesn't match its declared format is an invalid verifier option, so it
