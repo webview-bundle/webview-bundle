@@ -14,7 +14,10 @@ export function isPatternMatches(
     }
 
     if (isRegExp(pattern)) {
-      return coerceArray(input).some(x => pattern.test(x));
+      const matches = coerceArray(input).some(x => pattern.test(x));
+      if (matches) {
+        return true;
+      }
     }
   }
   return false;
