@@ -19614,6 +19614,7 @@ __metadata:
     tinyglobby: "npm:^0.2.14"
     typanion: "npm:^3.14.0"
     typescript: "catalog:"
+    undici: "npm:^7.28.0"
     vite: "npm:^8.1.6"
     vitest: "catalog:"
     webdriverio: "npm:9.33.1"
