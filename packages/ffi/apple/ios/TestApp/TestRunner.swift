@@ -251,10 +251,12 @@ final class TestRunner: ObservableObject {
                     method: .get, uri: "https://app.wvb/video.mp4", headers: ["range": "bytes=0-9,2999990-2999999"])
                 guard multi.status() == 206 else { throw Fail("multi status=\(multi.status())") }
                 guard multi.headers()["content-type"]?.hasPrefix("multipart/byteranges") == true else { throw Fail("not multipart") }
+                // Each range is streamed as its own part, so read past `chunk()`.
+                let body = try await multi.bytes()
                 for (start, end) in [(0, 9), (2_999_990, 2_999_999)] {
                     var part = Data("content-range: bytes \(start)-\(end)/\(media.count)\r\n\r\n".utf8)
                     part.append(media.subdata(in: start..<(end + 1)))
-                    guard multi.chunk().range(of: part) != nil else { throw Fail("missing part \(start)-\(end)") }
+                    guard body.range(of: part) != nil else { throw Fail("missing part \(start)-\(end)") }
                 }
                 let unsatisfiable = try await handler.handle(
                     method: .get, uri: "https://app.wvb/video.mp4", headers: ["range": "bytes=\(media.count)-"])

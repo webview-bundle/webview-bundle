@@ -252,10 +252,12 @@ class TestRunner(private val context: Context) {
                 )
                 check(multi.status() == 206.toUShort()) { "multi status=${multi.status()}" }
                 check(multi.headers()["content-type"]?.startsWith("multipart/byteranges") == true) { "not multipart" }
+                // Each range is streamed as its own part, so read past `chunk()`.
+                val body = multi.bytes()
                 for ((start, end) in listOf(0 to 9, 2_999_990 to 2_999_999)) {
                     val part = "content-range: bytes $start-$end/${media.size}\r\n\r\n".toByteArray() +
                         media.copyOfRange(start, end + 1)
-                    check(indexOf(multi.chunk(), part) >= 0) { "missing part $start-$end" }
+                    check(indexOf(body, part) >= 0) { "missing part $start-$end" }
                 }
                 val unsatisfiable = handler.handle(
                     HttpMethod.GET, "https://app.wvb/video.mp4", mapOf("range" to "bytes=${media.size}-"),
