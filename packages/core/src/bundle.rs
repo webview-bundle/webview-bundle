@@ -520,8 +520,20 @@ impl<R: AsyncRead + AsyncSeek + Unpin> EntryStream<R> {
       0 => 0,
       chunk_size => (pos / chunk_size as u64) as usize,
     };
+    // The stored bytes of the chunks this stream reads, so that a small entry or range does not
+    // allocate the whole read buffer.
+    let last_chunk = match entry.chunk_size() {
+      0 => 0,
+      chunk_size => (end.saturating_sub(1) / chunk_size as u64) as usize,
+    };
+    let stored = match (chunks.get(next_chunk), chunks.get(last_chunk)) {
+      (Some(first), Some(last)) => {
+        (last.offset + (last.len + CHECKSUM_LEN) as u64 - first.offset) as usize
+      }
+      _ => 0,
+    };
     Ok(Self {
-      r: tokio::io::BufReader::with_capacity(READ_BUFFER, r),
+      r: tokio::io::BufReader::with_capacity(READ_BUFFER.min(stored.max(1)), r),
       offset: base_offset + entry.offset(),
       compression: entry.compression(),
       chunks,

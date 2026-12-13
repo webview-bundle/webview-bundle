@@ -197,7 +197,7 @@ const LARGE_LEN = 3_000_000;
 const LARGE = Uint8Array.from({ length: LARGE_LEN }, (_, i) => (i * 31) % 251);
 
 /** An app serving a bundle `large` with the same 3 MB entry stored as-is and lz4-compressed. */
-function makeLargeApp(bodyMode?: BundleRoute['bodyMode']) {
+function makeLargeApp(route: Omit<BundleRoute, 'bundle'> = {}) {
   const builtinDir = Deno.makeTempDirSync({ prefix: 'wvb-test-large-' });
   using builder = new BundleBuilder();
   builder.insertEntry('/large.bin', LARGE, 'application/octet-stream', undefined, 'no');
@@ -214,12 +214,12 @@ function makeLargeApp(bodyMode?: BundleRoute['bodyMode']) {
   );
   return webviewBundle({
     source: { builtinDir, remoteDir: Deno.makeTempDirSync({ prefix: 'wvb-test-' }) },
-    routes: { '/': { bundle: 'large', bodyMode } },
+    routes: { '/': { bundle: 'large', ...route } },
   });
 }
 
 Deno.test('webviewBundle.fetch streams a large entry in parts', async () => {
-  const app = makeLargeApp({ type: 'auto', partSize: 256 * 1024 });
+  const app = makeLargeApp({ partSize: 256 * 1024 });
   for (const path of ['/large.bin', '/large.lz4.bin']) {
     const res = await app.fetch(new Request(`http://127.0.0.1${path}`));
     assertEquals(res.status, 200, path);
@@ -241,8 +241,12 @@ Deno.test('webviewBundle.fetch frees a streamed body the client cancels', async 
   await reader.cancel();
 });
 
-Deno.test('webviewBundle.fetch sends a large entry whole in the buffered body mode', async () => {
-  const app = makeLargeApp({ type: 'buffered' });
-  const res = await app.fetch(new Request('http://127.0.0.1/large.lz4.bin'));
-  assertEquals(new Uint8Array(await res.arrayBuffer()), LARGE);
+Deno.test('webviewBundle.fetch caps a range to the route maxRangeLength', async () => {
+  const app = makeLargeApp({ maxRangeLength: 1000 * 1024 });
+  const res = await app.fetch(
+    new Request('http://127.0.0.1/large.lz4.bin', { headers: { Range: 'bytes=0-' } })
+  );
+  assertEquals(res.status, 206);
+  assertEquals(res.headers.get('content-range'), `bytes 0-${1000 * 1024 - 1}/${LARGE_LEN}`);
+  assertEquals(new Uint8Array(await res.arrayBuffer()), LARGE.subarray(0, 1000 * 1024));
 });

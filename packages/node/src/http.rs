@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::ops::Deref;
 use wvb::http;
 use wvb::http::HeaderMap;
-use wvb::protocol::{ProtocolResponse, ResponseBody, ResponseStream};
+use wvb::protocol::{ProtocolResponse, ResponseBody};
 
 #[napi(string_enum = "lowercase")]
 pub enum HttpMethod {
@@ -79,9 +79,8 @@ impl From<&HeaderMap> for HttpHeaders {
 
 /// HTTP response returned by a protocol handler.
 ///
-/// The body comes in `chunk`, and for a body streamed from the bundle file (one larger than the
-/// protocol's stream threshold) in the parts `next()` returns after it. Use `bytes()` to read a
-/// body into memory as a whole.
+/// The body comes in `chunk`, and unless `done`, in the parts `next()` returns after it (a body
+/// larger than the protocol's part size). Use `bytes()` to read a body into memory as a whole.
 ///
 /// @example
 /// ```typescript
@@ -99,19 +98,14 @@ pub struct HttpResponse {
   headers: HashMap<String, String>,
   chunk: Vec<u8>,
   done: bool,
-  rest: tokio::sync::Mutex<Option<Box<dyn ResponseStream>>>,
+  rest: tokio::sync::Mutex<Option<ResponseBody>>,
 }
 
 impl HttpResponse {
   pub(crate) async fn new(response: ProtocolResponse) -> Result<Self, wvb::Error> {
-    let (parts, body) = response.into_parts();
-    let (chunk, rest) = match body {
-      ResponseBody::Bytes(bytes) => (bytes.into_owned(), None),
-      ResponseBody::Stream(mut stream) => match stream.next().await? {
-        Some(chunk) => (chunk, Some(stream)),
-        None => (Vec::new(), None),
-      },
-    };
+    let (parts, mut body) = response.into_parts();
+    let chunk = body.next().await?.unwrap_or_default();
+    let rest = (!body.is_done()).then_some(body);
     Ok(Self {
       status: parts.status.as_u16(),
       headers: HttpHeaders::from(&parts.headers).0,
@@ -154,7 +148,13 @@ impl HttpResponse {
         return Ok(None);
       };
       match stream.next().await {
-        Ok(Some(part)) => Ok(Some(Buffer::from(part))),
+        Ok(Some(part)) => {
+          // Release the stream (and its file) with the last part.
+          if stream.is_done() {
+            *rest = None;
+          }
+          Ok(Some(Buffer::from(part)))
+        }
         Ok(None) => {
           *rest = None;
           Ok(None)

@@ -30,7 +30,10 @@ async fn manifest_persists_across_reload() {
     .await
     .unwrap();
   assert_eq!(resp.status(), 200);
-  assert_eq!(resp.body().as_bytes().unwrap(), b"<h1>remote</h1>");
+  assert_eq!(
+    resp.into_body().into_bytes().await.unwrap(),
+    b"<h1>remote</h1>"
+  );
 }
 
 // V1/V2 differ in length on purpose: equal LZ4 sizes would let a stale v1 descriptor read
@@ -49,7 +52,7 @@ async fn descriptor_cache_invalidated_on_activation() {
     .handle(get("https://app.wvb/index.html"))
     .await
     .unwrap();
-  assert_eq!(warm.body().as_bytes().unwrap(), V1);
+  assert_eq!(warm.into_body().into_bytes().await.unwrap(), V1);
 
   // Activation changes the active filepath; a stale v1 descriptor would mis-read the v2 file.
   update_all(&updater(&source, &server.base_url())).await;
@@ -59,7 +62,7 @@ async fn descriptor_cache_invalidated_on_activation() {
     .await
     .unwrap();
   assert_eq!(
-    resp.body().as_bytes().unwrap(),
+    resp.into_body().into_bytes().await.unwrap(),
     V2,
     "descriptor cache was not invalidated after activation"
   );

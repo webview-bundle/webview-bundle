@@ -86,7 +86,7 @@ async fn protocol_serves_a_healthy_bundle() {
     .unwrap();
 
   assert_eq!(resp.status(), 200);
-  assert_eq!(resp.body().as_bytes().unwrap(), BODY);
+  assert_eq!(resp.into_body().into_bytes().await.unwrap(), BODY);
 }
 
 /// A byte flipped in an entry's compressed payload must surface as `ChecksumMismatch`,
@@ -168,7 +168,7 @@ async fn protocol_verification_can_be_turned_off() {
     .await
     .unwrap();
 
-  assert_eq!(resp.body().as_bytes().unwrap(), BODY);
+  assert_eq!(resp.into_body().into_bytes().await.unwrap(), BODY);
 }
 
 /// The protocol serves entries with the checksum seed the source is configured with: a bundle
@@ -187,7 +187,7 @@ async fn protocol_serves_with_the_source_checksum_seed() {
     .handle(get("https://app.wvb/index.html"))
     .await
     .unwrap();
-  assert_eq!(resp.body().as_bytes().unwrap(), BODY);
+  assert_eq!(resp.into_body().into_bytes().await.unwrap(), BODY);
 
   // The default source seed (0) recomputes a different checksum for the very same bytes.
   let err = BundleProtocol::new(reload_with(&dirs, SourceOptions::default()))
@@ -295,7 +295,7 @@ async fn load_accepts_an_intact_remote_bundle() {
     .await
     .unwrap();
 
-  assert_eq!(resp.body().as_bytes().unwrap(), BODY);
+  assert_eq!(resp.into_body().into_bytes().await.unwrap(), BODY);
 }
 
 /// `BundleSourceVerifyMode::OnlyRemote` must not require integrity metadata on builtin
@@ -310,7 +310,7 @@ async fn check_mode_only_remote_leaves_builtin_bundles_alone() {
     .await
     .unwrap();
 
-  assert_eq!(resp.body().as_bytes().unwrap(), BODY);
+  assert_eq!(resp.into_body().into_bytes().await.unwrap(), BODY);
 }
 
 /// ...whereas `All` does verify them, so a missing integrity string fails under `Strict`.
@@ -341,7 +341,7 @@ async fn check_mode_all_under_optional_policy_allows_missing_integrity() {
     .await
     .unwrap();
 
-  assert_eq!(resp.body().as_bytes().unwrap(), BODY);
+  assert_eq!(resp.into_body().into_bytes().await.unwrap(), BODY);
 }
 
 /// By default the integrity check applies to remote bundles under the optional policy, so a
@@ -403,7 +403,7 @@ async fn a_downloaded_bundle_verifies_on_load() {
     .handle(get("https://app.wvb/index.html"))
     .await
     .unwrap();
-  assert_eq!(resp.body().as_bytes().unwrap(), b"<h1>v2</h1>");
+  assert_eq!(resp.into_body().into_bytes().await.unwrap(), b"<h1>v2</h1>");
 }
 
 /// An update whose integrity does not describe the bytes that were served must not be

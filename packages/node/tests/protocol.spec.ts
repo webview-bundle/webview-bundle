@@ -259,20 +259,26 @@ describe('bundle protocol', () => {
       expect((await open.bytes()).equals(media)).toBe(true);
     });
 
-    it('caps open-ended ranges in buffered mode', async () => {
-      const protocol = new BundleProtocol(await makeMediaSource(), {
-        bodyMode: { type: 'buffered' },
-      });
-      const open = await protocol.handle('get', 'wvb://app.wvb/video.mp4', { Range: 'bytes=0-' });
-      expect(open.status).toBe(206);
-      expect(open.done).toBe(true);
-      expect(open.headers['content-range']).toBe(`bytes 0-${MAX_PART_LEN - 1}/${MEDIA_LEN}`);
-      expect(open.chunk.equals(media.subarray(0, MAX_PART_LEN))).toBe(true);
+    it.each(['/video.mp4', '/video.lz4.mp4'])(
+      'caps ranges of %s to maxRangeLength',
+      async entryPath => {
+        const protocol = new BundleProtocol(await makeMediaSource(), {
+          maxRangeLength: MAX_PART_LEN,
+        });
+        for (const range of ['bytes=0-', `bytes=0-${MEDIA_LEN - 1}`]) {
+          const resp = await protocol.handle('get', `wvb://app.wvb${entryPath}`, { Range: range });
+          expect(resp.status).toBe(206);
+          expect(resp.done).toBe(true);
+          expect(resp.headers['content-range']).toBe(`bytes 0-${MAX_PART_LEN - 1}/${MEDIA_LEN}`);
+          expect(resp.headers['content-length']).toBe(`${MAX_PART_LEN}`);
+          expect(resp.chunk.equals(media.subarray(0, MAX_PART_LEN))).toBe(true);
+        }
 
-      const full = await protocol.handle('get', 'wvb://app.wvb/video.lz4.mp4');
-      expect(full.done).toBe(true);
-      expect(full.chunk.equals(media)).toBe(true);
-    });
+        // A body without a range is not limited.
+        const full = await protocol.handle('get', `wvb://app.wvb${entryPath}`);
+        expect((await full.bytes()).equals(media)).toBe(true);
+      }
+    );
 
     it('serves multiple ranges as multipart/byteranges', async () => {
       const protocol = new BundleProtocol(await makeMediaSource());
@@ -281,6 +287,7 @@ describe('bundle protocol', () => {
       });
       expect(resp.status).toBe(206);
       expect(resp.headers['content-type']).toMatch(/^multipart\/byteranges; boundary=/);
+      const body = await resp.bytes();
       for (const [start, end] of [
         [0, 9],
         [2_999_990, 2_999_999],
@@ -289,8 +296,9 @@ describe('bundle protocol', () => {
           Buffer.from(`content-range: bytes ${start}-${end}/${MEDIA_LEN}\r\n\r\n`),
           media.subarray(start, end + 1),
         ]);
-        expect(resp.chunk.includes(part)).toBe(true);
+        expect(body.includes(part)).toBe(true);
       }
+      expect(body.length).toBe(Number(resp.headers['content-length']));
     });
 
     it('rejects an unsatisfiable range with 416', async () => {
@@ -350,31 +358,34 @@ describe('bundle protocol', () => {
       }
     );
 
-    it('sends bodies up to the stream threshold in one chunk', async () => {
-      const protocol = new BundleProtocol(await makeMediaSource(), {
-        bodyMode: { type: 'auto', streamThreshold: 100 },
-      });
+    it('sends a body that fits in one part in one chunk', async () => {
+      // The size of a chunk the entries are packed in, which a part is rounded up to.
+      const partSize = 64 * 1024;
+      const protocol = new BundleProtocol(await makeMediaSource(), { partSize });
       const small = await protocol.handle('get', 'wvb://app.wvb/video.mp4', {
-        Range: 'bytes=0-99',
+        Range: `bytes=0-${partSize - 1}`,
       });
       expect(small.done).toBe(true);
-      expect(small.chunk.equals(media.subarray(0, 100))).toBe(true);
+      expect(small.chunk.equals(media.subarray(0, partSize))).toBe(true);
       expect(await small.next()).toBeNull();
 
       const large = await protocol.handle('get', 'wvb://app.wvb/video.mp4', {
-        Range: 'bytes=0-100',
+        Range: `bytes=0-${partSize}`,
       });
       expect(large.done).toBe(false);
-      expect((await readAll(large)).equals(media.subarray(0, 101))).toBe(true);
+      expect(large.chunk.length).toBe(partSize);
+      expect((await large.next())?.equals(media.subarray(partSize, partSize + 1))).toBe(true);
+      expect(await large.next()).toBeNull();
+
+      const whole = await new BundleProtocol(await makeMediaSource(), {
+        partSize: 4 * 1024 * 1024,
+      }).handle('get', 'wvb://app.wvb/video.lz4.mp4');
+      expect(whole.done).toBe(true);
+      expect(whole.chunk.equals(media)).toBe(true);
     });
 
-    it('sends multiple ranges, HEAD and missing paths in one chunk', async () => {
+    it('sends HEAD and missing paths in one chunk', async () => {
       const protocol = new BundleProtocol(await makeMediaSource());
-      const multi = await protocol.handle('get', 'wvb://app.wvb/video.mp4', {
-        Range: 'bytes=0-9,2999990-2999999',
-      });
-      expect(multi.done).toBe(true);
-      expect(multi.chunk.includes(media.subarray(2_999_990))).toBe(true);
 
       const head = await protocol.handle('head', 'wvb://app.wvb/video.mp4');
       expect(head.status).toBe(200);

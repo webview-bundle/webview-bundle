@@ -92,42 +92,22 @@ pub struct BundleProtocolOptions {
   pub bundle_resolver: Option<BundleResolver>,
   #[uniffi(default = None)]
   pub path_resolver: Option<PathResolver>,
-  /// How response bodies are sent (default: `Auto` with a 1 MiB stream threshold).
-  #[uniffi(default = None)]
-  pub body_mode: Option<BodyMode>,
-}
-
-/// How a [`BundleProtocolHandler`] sends entry data in response bodies.
-#[derive(uniffi::Enum, Clone, Debug)]
-pub enum BodyMode {
-  /// Sends a body of up to `stream_threshold` bytes (default: 1 MiB) in memory, and streams a
-  /// larger one from the bundle file in parts of about `part_size` bytes (default: 1 MiB).
+  /// The size of the parts a response body is read in, about (default: 1 MiB).
   ///
-  /// Each part is one call to `HttpResponse.next()`, so a larger `part_size` makes fewer calls,
+  /// A body that fits in one part is sent whole, with `HttpResponse.is_done()`; a larger one is
+  /// streamed, one part per `HttpResponse.next()` call. A larger part size makes fewer calls,
   /// holding more of the body in memory at once.
-  Auto {
-    #[uniffi(default = None)]
-    stream_threshold: Option<u64>,
-    #[uniffi(default = None)]
-    part_size: Option<u64>,
-  },
-  /// Always sends the body in bytes.
-  Buffered,
-}
-
-impl From<BodyMode> for protocol::BodyMode {
-  fn from(value: BodyMode) -> Self {
-    match value {
-      BodyMode::Auto {
-        stream_threshold,
-        part_size,
-      } => Self::Auto {
-        stream_threshold: stream_threshold.unwrap_or(protocol::DEFAULT_STREAM_THRESHOLD),
-        part_size: part_size.map_or(wvb::DEFAULT_STREAM_PART_SIZE, |x| x as usize),
-      },
-      BodyMode::Buffered => Self::Buffered,
-    }
-  }
+  #[uniffi(default = None)]
+  pub part_size: Option<u64>,
+  /// The most bytes a response to a range request holds (default: no limit). A longer range is
+  /// answered with its start, up to this length, and a media player requests the rest as it
+  /// needs it.
+  ///
+  /// Set this for a webview that buffers a response body as fast as it is sent, such as
+  /// `WKURLSchemeTask` on iOS: without a limit, a range of a whole large video is held in the
+  /// webview's memory.
+  #[uniffi(default = None)]
+  pub max_range_length: Option<u64>,
 }
 
 /// Handles HTTP-like requests by serving bundle entries from a [`Source`].
@@ -157,9 +137,10 @@ impl BundleProtocolHandler {
       if let Some(path_resolver) = options.path_resolver {
         inner = inner.set_path_resolver(path_resolver.into());
       }
-      if let Some(body_mode) = options.body_mode {
-        inner = inner.set_body_mode(body_mode.into());
+      if let Some(part_size) = options.part_size {
+        inner = inner.set_part_size(part_size as usize);
       }
+      inner = inner.set_max_range_length(options.max_range_length);
     }
     Arc::new(BundleProtocolHandler {
       inner: Arc::new(inner),

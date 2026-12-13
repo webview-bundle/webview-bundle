@@ -7,10 +7,11 @@ import WebViewBundleLibrary
 /// `RESULT <json>` before exiting. Shown instead of the test runner when launched with
 /// `-wvbRangeTest`.
 ///
-/// `-wvbMode <mode>` picks how bodies are sent: `buffered` never streams them, and `stream` (the
-/// default) streams them, read with the blocking `nextBlocking()` off the main thread. A mode
-/// containing `async` reads them with the suspending `next()` instead, and one containing `256k`
-/// streams parts of 256 KiB instead of the default 1 MiB (e.g. `stream-async-256k`).
+/// `-wvbMode <mode>` picks how bodies are sent: `buffered` reads each body in one part (a control
+/// for memory use), and `stream` (the default) streams them, read with the blocking
+/// `nextBlocking()` off the main thread. A mode containing `async` reads them with the suspending
+/// `next()` instead, one containing `256k` streams parts of 256 KiB instead of the default 1 MiB,
+/// and one containing `capped` limits a range response to 1000 KiB (e.g. `stream-async-capped`).
 /// With `-wvbBench <scenario>`,
 /// the benchmark page of the bundle copied to `Documents/bench` is run instead, and the process's
 /// peak memory footprint and CPU time are added to its result.
@@ -22,7 +23,9 @@ struct RangeWebView: UIViewRepresentable {
     }()
     static let buffered = mode == "buffered"
     static let async = mode.contains("async")
-    static let partSize: UInt64? = mode.contains("256k") ? 256 * 1024 : nil
+    static let partSize: UInt64? =
+        buffered ? 4 * 1024 * 1024 * 1024 : mode.contains("256k") ? 256 * 1024 : nil
+    static let maxRangeLength: UInt64? = mode.contains("capped") ? 1000 * 1024 : nil
     static let bench: String? = {
         let args = CommandLine.arguments
         guard let i = args.firstIndex(of: "-wvbBench"), i + 1 < args.count else { return nil }
@@ -35,7 +38,7 @@ struct RangeWebView: UIViewRepresentable {
         configuration.mediaTypesRequiringUserActionForPlayback = []
         do {
             let options = BundleProtocolOptions(
-                bodyMode: Self.buffered ? .buffered : .auto(streamThreshold: nil, partSize: Self.partSize))
+                partSize: Self.partSize, maxRangeLength: Self.maxRangeLength)
             let handler = BundleProtocolHandler(
                 source: try Self.bench != nil ? benchSource() : writeMediaSource(), options: options)
             configuration.setURLSchemeHandler(BundleSchemeHandler(handler: handler), forURLScheme: "bundle")

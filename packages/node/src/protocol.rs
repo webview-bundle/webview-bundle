@@ -99,50 +99,22 @@ impl From<UriPathResolver> for protocol::UriPathResolver {
   }
 }
 
-/// How the bundle protocol sends entry data in response bodies.
-///
-/// - `auto`: sends a body of up to `streamThreshold` bytes (default: 1 MiB) in memory, and streams
-///   a larger one from the bundle file in parts of about `partSize` bytes (default: 1 MiB).
-/// - `buffered`: always sends the body in bytes.
-///
-/// @example
-/// ```typescript
-/// const bodyMode: BodyMode = { type: 'auto', streamThreshold: 4 * 1024 * 1024 };
-/// ```
-#[napi(discriminant_case = "snake_case", object_to_js = false)]
-pub enum BodyMode {
-  Auto {
-    stream_threshold: Option<u32>,
-    part_size: Option<u32>,
-  },
-  Buffered,
-}
-
-impl From<BodyMode> for protocol::BodyMode {
-  fn from(value: BodyMode) -> Self {
-    match value {
-      BodyMode::Auto {
-        stream_threshold,
-        part_size,
-      } => Self::Auto {
-        stream_threshold: stream_threshold.map_or(protocol::DEFAULT_STREAM_THRESHOLD, u64::from),
-        part_size: part_size.map_or(wvb::DEFAULT_STREAM_PART_SIZE, |x| x as usize),
-      },
-      BodyMode::Buffered => Self::Buffered,
-    }
-  }
-}
-
 /// Options for the bundle protocol.
 ///
 /// @property {UriBundleResolver} [bundleResolver] - How the bundle name is resolved (default: first hostname segment)
 /// @property {UriPathResolver} [pathResolver] - How the file path is resolved (default: 'directory_index')
-/// @property {BodyMode} [bodyMode] - How response bodies are sent (default: `{ type: 'auto' }`)
+/// @property {number} [partSize] - The size of the parts a response body is read in, about (default: 1 MiB).
+///   A body that fits in one part is sent whole (`HttpResponse.done`); a larger one is streamed, one
+///   part per `HttpResponse.next()` call.
+/// @property {number} [maxRangeLength] - The most bytes a response to a range request holds (default: no limit).
+///   A longer range is answered with its start, up to this length, and a media player requests the
+///   rest as it needs it.
 #[napi(object, object_to_js = false)]
 pub struct BundleProtocolOptions {
   pub bundle_resolver: Option<UriBundleResolver>,
   pub path_resolver: Option<UriPathResolver>,
-  pub body_mode: Option<BodyMode>,
+  pub part_size: Option<u32>,
+  pub max_range_length: Option<u32>,
 }
 
 /// Protocol handler for serving files from bundle sources.
@@ -216,9 +188,10 @@ impl BundleProtocol {
       if let Some(path_resolver) = options.path_resolver {
         inner = inner.set_path_resolver(path_resolver.into());
       }
-      if let Some(body_mode) = options.body_mode {
-        inner = inner.set_body_mode(body_mode.into());
+      if let Some(part_size) = options.part_size {
+        inner = inner.set_part_size(part_size as usize);
       }
+      inner = inner.set_max_range_length(options.max_range_length.map(u64::from));
     }
     Self {
       inner: Arc::new(inner),

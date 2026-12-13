@@ -361,9 +361,8 @@ export declare class Header {
 /**
  * HTTP response returned by a protocol handler.
  *
- * The body comes in `chunk`, and for a body streamed from the bundle file (one larger than the
- * protocol's stream threshold) in the parts `next()` returns after it. Use `bytes()` to read a
- * body into memory as a whole.
+ * The body comes in `chunk`, and unless `done`, in the parts `next()` returns after it (a body
+ * larger than the protocol's part size). Use `bytes()` to read a body into memory as a whole.
  *
  * @example
  * ```typescript
@@ -638,22 +637,6 @@ export declare class Updater {
 }
 
 /**
- * How the bundle protocol sends entry data in response bodies.
- *
- * - `auto`: sends a body of up to `streamThreshold` bytes (default: 1 MiB) in memory, and streams
- *   a larger one from the bundle file in parts of about `partSize` bytes (default: 1 MiB).
- * - `buffered`: always sends the body in bytes.
- *
- * @example
- * ```typescript
- * const bodyMode: BodyMode = { type: 'auto', streamThreshold: 4 * 1024 * 1024 };
- * ```
- */
-export type BodyMode =
-  | { type: 'auto', streamThreshold?: number, partSize?: number }
-  | { type: 'buffered' }
-
-/**
  * Options for building a bundle.
  *
  * @property {HeaderWriterOptions} [header] - Header generation options
@@ -671,12 +654,18 @@ export interface BundleBuilderOptions {
  *
  * @property {UriBundleResolver} [bundleResolver] - How the bundle name is resolved (default: first hostname segment)
  * @property {UriPathResolver} [pathResolver] - How the file path is resolved (default: 'directory_index')
- * @property {BodyMode} [bodyMode] - How response bodies are sent (default: `{ type: 'auto' }`)
+ * @property {number} [partSize] - The size of the parts a response body is read in, about (default: 1 MiB).
+ *   A body that fits in one part is sent whole (`HttpResponse.done`); a larger one is streamed, one
+ *   part per `HttpResponse.next()` call.
+ * @property {number} [maxRangeLength] - The most bytes a response to a range request holds (default: no limit).
+ *   A longer range is answered with its start, up to this length, and a media player requests the
+ *   rest as it needs it.
  */
 export interface BundleProtocolOptions {
   bundleResolver?: UriBundleResolver
   pathResolver?: UriPathResolver
-  bodyMode?: BodyMode
+  partSize?: number
+  maxRangeLength?: number
 }
 
 export interface BundleSourceVersion {

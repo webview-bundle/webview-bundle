@@ -99,23 +99,28 @@ Deno.test('BundleProtocol serves suffix, open-ended and multiple ranges of a med
   assertEquals(suffix.status, 206);
   assertEquals(await suffix.bytes(), MEDIA.subarray(MEDIA_LEN - 100));
 
-  // An open-ended range is streamed to the end, and capped to the maximum part size when bodies are
-  // buffered.
+  // An open-ended range is streamed to the end, and capped with `maxRangeLength`.
   const open = await protocol.handle('get', 'bundle://media/video.mp4', { Range: 'bytes=0-' });
   assertEquals(open.status, 206);
   assertEquals(open.headers['content-range'], `bytes 0-${MEDIA_LEN - 1}/${MEDIA_LEN}`);
   assert((await open.bytes()).every((b, i) => b === MEDIA[i]));
-  using buffered = new BundleProtocol(source, { bodyMode: { type: 'buffered' } });
-  const capped = await buffered.handle('get', 'bundle://media/video.mp4', { Range: 'bytes=0-' });
-  assertEquals(capped.status, 206);
-  assert(capped.chunk.length === 1000 * 1024 && capped.chunk.every((b, i) => b === MEDIA[i]));
+  using limited = new BundleProtocol(source, { maxRangeLength: 1000 * 1024 });
+  for (const range of ['bytes=0-', `bytes=0-${MEDIA_LEN - 1}`]) {
+    const capped = await limited.handle('get', 'bundle://media/video.mp4', { Range: range });
+    assertEquals(capped.status, 206);
+    assertEquals(capped.done, true);
+    assertEquals(capped.headers['content-range'], `bytes 0-${1000 * 1024 - 1}/${MEDIA_LEN}`);
+    assert(capped.chunk.length === 1000 * 1024 && capped.chunk.every((b, i) => b === MEDIA[i]));
+  }
 
   const multi = await protocol.handle('get', 'bundle://media/video.mp4', {
     Range: 'bytes=0-9,2999990-2999999',
   });
   assertEquals(multi.status, 206);
   assert(multi.headers['content-type']?.startsWith('multipart/byteranges; boundary='));
-  const body = new TextDecoder('latin1').decode(await multi.bytes());
+  const multiBody = await multi.bytes();
+  assertEquals(multiBody.length, Number(multi.headers['content-length']));
+  const body = new TextDecoder('latin1').decode(multiBody);
   for (const [start, end] of [
     [0, 9],
     [2_999_990, 2_999_999],
@@ -137,12 +142,10 @@ Deno.test('BundleProtocol returns 404 for a missing path and 405 for POST', asyn
   assertEquals((await protocol.handle('post', 'bundle://app/')).status, 405);
 });
 
-Deno.test('BundleProtocol streams a body larger than the threshold in parts', async () => {
+Deno.test('BundleProtocol streams a body larger than a part in parts', async () => {
   using dir = mediaBuiltinDir();
   using source = testSource(undefined, { builtinDir: dir.path });
-  using protocol = new BundleProtocol(source, {
-    bodyMode: { type: 'auto', partSize: 256 * 1024 },
-  });
+  using protocol = new BundleProtocol(source, { partSize: 256 * 1024 });
   for (const path of ['/video.mp4', '/video.lz4.mp4']) {
     const res = await protocol.handle('get', `bundle://media${path}`);
     assertEquals(res.status, 200, path);
@@ -188,22 +191,22 @@ Deno.test('HttpResponse.close ends a streamed body without reading it', async ()
   assertEquals(await res.next(), null);
 });
 
-Deno.test('BundleProtocol sends the whole body in the buffered body mode', async () => {
+Deno.test('BundleProtocol sends a body that fits in one part whole', async () => {
   using dir = mediaBuiltinDir();
   using source = testSource(undefined, { builtinDir: dir.path });
-  using protocol = new BundleProtocol(source, { bodyMode: { type: 'buffered' } });
+  using protocol = new BundleProtocol(source, { partSize: 4 * 1024 * 1024 });
   const res = await protocol.handle('get', 'bundle://media/video.lz4.mp4');
   assertEquals(res.done, true);
   assertEquals(res.chunk, MEDIA);
   assertEquals(await res.next(), null);
 });
 
-Deno.test('BundleProtocol rejects an unknown body mode', () => {
+Deno.test('BundleProtocol rejects an unknown option', () => {
   using source = testSource();
   assertThrows(
     () =>
       new BundleProtocol(source, {
-        bodyMode: { type: 'nope' },
+        bodyMode: { type: 'buffered' },
       } as unknown as BundleProtocolOptions),
     WebviewBundleError,
     'invalid bundle protocol options'

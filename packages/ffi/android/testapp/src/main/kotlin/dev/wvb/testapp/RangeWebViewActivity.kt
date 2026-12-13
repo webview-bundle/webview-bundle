@@ -12,7 +12,6 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import dev.wvb.BundleBuilder
-import dev.wvb.BodyMode
 import dev.wvb.BundleProtocolHandler
 import dev.wvb.BundleProtocolOptions
 import dev.wvb.Compression
@@ -29,10 +28,11 @@ import java.io.File
  * the way `webview-bundle-android` intercepts requests, and logs the page's results under
  * [TAG] as `RESULT <json>`.
  *
- * The `mode` extra picks how bodies are sent: `buffered` never streams them, and `stream` (the
- * default) streams them, read with the blocking `nextBlocking()`. A mode containing `async` reads
- * them with the suspending `next()` instead, and one containing `256k` streams parts of 256 KiB
- * instead of the default 1 MiB (e.g. `stream-async-256k`). With a `bench` extra
+ * The `mode` extra picks how bodies are sent: `buffered` reads each body in one part (a control for
+ * memory use), and `stream` (the default) streams them, read with the blocking `nextBlocking()`. A
+ * mode containing `async` reads them with the suspending `next()` instead, one containing `256k`
+ * streams parts of 256 KiB instead of the default 1 MiB, and one containing `capped` limits a range
+ * response to 1000 KiB (e.g. `stream-async-capped`). With a `bench` extra
  * naming a scenario, the benchmark page of the bundle copied to `files/bench` is run instead, and
  * the process's peak memory and CPU time are added to its result.
  */
@@ -43,7 +43,13 @@ class RangeWebViewActivity : Activity() {
     private val mode get() = intent.getStringExtra("mode") ?: "stream"
     private val buffered get() = mode == "buffered"
     private val async get() = "async" in mode
-    private val partSize get() = if ("256k" in mode) 256uL * 1024uL else null
+    private val partSize
+        get() = when {
+            buffered -> 4uL * 1024uL * 1024uL * 1024uL
+            "256k" in mode -> 256uL * 1024uL
+            else -> null
+        }
+    private val maxRangeLength get() = if ("capped" in mode) 1000uL * 1024uL else null
 
     /** The bundle copied to `files/bench` (e.g. with `adb shell run-as dev.wvb.testapp`). */
     private fun benchSource(): Source {
@@ -67,8 +73,7 @@ class RangeWebViewActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         bench = intent.getStringExtra("bench")
-        val bodyMode = if (buffered) BodyMode.Buffered else BodyMode.Auto(partSize = partSize)
-        val options = BundleProtocolOptions(bodyMode = bodyMode)
+        val options = BundleProtocolOptions(partSize = partSize, maxRangeLength = maxRangeLength)
         val handler = BundleProtocolHandler(if (bench != null) benchSource() else writeMediaSource(), options)
 
         webView = WebView(this).apply {

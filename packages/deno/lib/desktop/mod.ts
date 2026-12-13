@@ -1,5 +1,4 @@
 export {
-  type BodyMode,
   type HttpResponse,
   loadFromGitHub,
   loadLib,

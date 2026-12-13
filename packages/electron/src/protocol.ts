@@ -1,6 +1,5 @@
 import { Buffer } from 'node:buffer';
 import type {
-  BodyMode,
   BundleProtocolOptions,
   HttpMethod,
   HttpResponse,
@@ -14,7 +13,6 @@ import { wvbNode } from './native.js';
 import { makeError, uploadDataBody } from './utils.js';
 
 export type {
-  BodyMode,
   BundleProtocolOptions,
   HostnameSegment,
   UriBundleResolver,
@@ -207,22 +205,29 @@ export interface BundleProtocolConfig extends ProtocolOptions, BundleProtocolOpt
    */
   pathResolver?: UriPathResolver;
   /**
-   * How response bodies are sent (default: `{ type: 'auto' }`, which streams a body larger than
-   * 1 MiB from the bundle file instead of reading it into memory).
+   * The size of the parts a response body is read in, about (default: 1 MiB). A body that fits in
+   * one part is sent whole; a larger one is streamed from the bundle file part by part instead of
+   * read into memory.
    */
-  bodyMode?: BodyMode;
+  partSize?: number;
+  /**
+   * The most bytes a response to a range request holds (default: no limit). A longer range is
+   * answered with its start, up to this length, and a media player requests the rest as it needs it.
+   */
+  maxRangeLength?: number;
 }
 
 /** Creates a protocol that serves files from the configured bundle source. */
 export function bundleProtocol(scheme: string, config: BundleProtocolConfig = {}): Protocol {
-  const { bundleResolver, pathResolver, bodyMode, ...options } = config;
+  const { bundleResolver, pathResolver, partSize, maxRangeLength, ...options } = config;
   const protocol: Protocol = {
     scheme,
     handler: ({ source }) => {
       const bundle = new wvbNode.BundleProtocol(source, {
         bundleResolver,
         pathResolver,
-        bodyMode,
+        partSize,
+        maxRangeLength,
       });
       return {
         handle: async req => {

@@ -3,7 +3,7 @@ use std::ops::Deref;
 use std::sync::Arc;
 use wvb::http;
 use wvb::http::HeaderMap;
-use wvb::protocol::{ProtocolResponse, ResponseBody, ResponseStream};
+use wvb::protocol::{ProtocolResponse, ResponseBody};
 
 /// HTTP request method exposed to FFI consumers.
 #[derive(uniffi::Enum, Clone, Debug)]
@@ -81,30 +81,24 @@ impl From<&HeaderMap> for HttpHeaders {
 
 /// HTTP response returned by protocol handlers.
 ///
-/// The body comes in `chunk()`, and for a body streamed from the bundle file (one larger than the
-/// protocol's stream threshold) in the parts `next()` returns after it. Use `bytes()` to read a
-/// body into memory as a whole.
+/// The body comes in `chunk()`, and unless `is_done()`, in the parts `next()` returns after it (a
+/// body larger than the protocol's part size). Use `bytes()` to read a body into memory as a whole.
 #[derive(uniffi::Object)]
 pub struct HttpResponse {
   status: u16,
   headers: HashMap<String, String>,
   chunk: Vec<u8>,
   done: bool,
-  rest: tokio::sync::Mutex<Option<Box<dyn ResponseStream>>>,
+  rest: tokio::sync::Mutex<Option<ResponseBody>>,
 }
 
 impl HttpResponse {
   /// Takes the first part of a streamed body along with the headers, so a small body is returned
   /// in one call.
   pub(crate) async fn new(response: ProtocolResponse) -> Result<Arc<Self>, crate::Error> {
-    let (parts, body) = response.into_parts();
-    let (chunk, rest) = match body {
-      ResponseBody::Bytes(bytes) => (bytes.into_owned(), None),
-      ResponseBody::Stream(mut stream) => match stream.next().await? {
-        Some(chunk) => (chunk, Some(stream)),
-        None => (Vec::new(), None),
-      },
-    };
+    let (parts, mut body) = response.into_parts();
+    let chunk = body.next().await?.unwrap_or_default();
+    let rest = (!body.is_done()).then_some(body);
     Ok(Arc::new(Self {
       status: parts.status.as_u16(),
       headers: HttpHeaders::from(&parts.headers).0,
@@ -158,7 +152,13 @@ impl HttpResponse {
       return Ok(None);
     };
     match stream.next().await {
-      Ok(Some(part)) => Ok(Some(part)),
+      Ok(Some(part)) => {
+        // Release the stream (and its file) with the last part.
+        if stream.is_done() {
+          *rest = None;
+        }
+        Ok(Some(part))
+      }
       Ok(None) => {
         *rest = None;
         Ok(None)

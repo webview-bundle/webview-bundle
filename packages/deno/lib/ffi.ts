@@ -381,9 +381,9 @@ function copyBytes(ptr: Deno.PointerValue, len: number): Uint8Array<ArrayBuffer>
 /**
  * HTTP response returned by a protocol handler.
  *
- * The body comes in `chunk`, and for a body streamed from the bundle file (one larger than the
- * protocol's stream threshold) in the parts `next()` returns after it. Use `bytes()` to read a body
- * into memory as a whole, and `close()` to release a streamed body that is not read to the end.
+ * The body comes in `chunk`, and unless `done`, in the parts `next()` returns after it (a body
+ * larger than the protocol's part size). Use `bytes()` to read a body into memory as a whole, and
+ * `close()` to release a streamed body that is not read to the end.
  *
  * ```ts
  * const response = await protocol.handle('get', 'bundle://app/video.mp4');

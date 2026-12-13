@@ -1,5 +1,4 @@
 import {
-  type BodyMode,
   BundleProtocol,
   type HttpMethod,
   type HttpResponse,
@@ -27,10 +26,12 @@ export interface BundleRoute {
    */
   pathResolver?: UriPathResolver;
   /**
-   * How response bodies are sent (default: `{ type: 'auto' }`, which streams a body larger than
-   * 1 MiB from the bundle file instead of reading it into memory).
+   * The size of the parts a response body is read in, about (default: 1 MiB). A body larger than
+   * this is streamed from the bundle file part by part instead of read into memory.
    */
-  bodyMode?: BodyMode;
+  partSize?: number;
+  /** The most bytes a response to a range request holds (default: no limit). */
+  maxRangeLength?: number;
   errorResponse?: ErrorResponse;
 }
 
@@ -174,7 +175,8 @@ function toHandler({ mountPath, route }: Mount, source: Source): Handler {
   }
   const protocol = new BundleProtocol(source, {
     pathResolver: route.pathResolver,
-    bodyMode: route.bodyMode,
+    partSize: route.partSize,
+    maxRangeLength: route.maxRangeLength,
   });
   return {
     mountPath,

@@ -13,10 +13,8 @@ use std::ffi::c_char;
 use std::sync::Arc;
 use wvb::http;
 use wvb::protocol::{
-  BodyMode as CoreBodyMode, BundleProtocol, DEFAULT_STREAM_THRESHOLD,
-  HostnameSegment as CoreHostnameSegment, Protocol, ProxyProtocol, ProxyResolver, ResponseBody,
-  ResponseStream, UriBundleResolver as CoreUriBundleResolver,
-  UriPathResolver as CoreUriPathResolver,
+  BundleProtocol, HostnameSegment as CoreHostnameSegment, Protocol, ProxyProtocol, ProxyResolver,
+  ResponseBody, UriBundleResolver as CoreUriBundleResolver, UriPathResolver as CoreUriPathResolver,
 };
 
 /// Which hostname segment names the bundle.
@@ -102,39 +100,13 @@ impl From<UriPathResolver> for CoreUriPathResolver {
   }
 }
 
-/// How response bodies are sent. The TypeScript counterpart is hand-written in `lib/protocol.ts`.
-#[derive(Debug, Clone, Copy, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
-pub enum BodyMode {
-  #[serde(rename_all = "camelCase")]
-  Auto {
-    stream_threshold: Option<u64>,
-    part_size: Option<usize>,
-  },
-  Buffered,
-}
-
-impl From<BodyMode> for CoreBodyMode {
-  fn from(value: BodyMode) -> Self {
-    match value {
-      BodyMode::Auto {
-        stream_threshold,
-        part_size,
-      } => Self::Auto {
-        stream_threshold: stream_threshold.unwrap_or(DEFAULT_STREAM_THRESHOLD),
-        part_size: part_size.unwrap_or(wvb::DEFAULT_STREAM_PART_SIZE),
-      },
-      BodyMode::Buffered => Self::Buffered,
-    }
-  }
-}
-
 #[derive(Debug, Clone, Copy, Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BundleProtocolOptions {
   pub bundle_resolver: Option<UriBundleResolver>,
   pub path_resolver: Option<UriPathResolver>,
-  pub body_mode: Option<BodyMode>,
+  pub part_size: Option<usize>,
+  pub max_range_length: Option<u64>,
 }
 
 /// HTTP method accepted by a protocol handler (case-insensitive on the wire).
@@ -188,9 +160,10 @@ pub unsafe extern "C" fn wvb_bundle_protocol_new(
     if let Some(path_resolver) = options.path_resolver {
       protocol = protocol.set_path_resolver(path_resolver.into());
     }
-    if let Some(body_mode) = options.body_mode {
-      protocol = protocol.set_body_mode(body_mode.into());
+    if let Some(part_size) = options.part_size {
+      protocol = protocol.set_part_size(part_size);
     }
+    protocol = protocol.set_max_range_length(options.max_range_length);
   }
   let protocol: Arc<dyn Protocol> = Arc::new(protocol);
   ok_handle(Box::into_raw(Box::new(WvbProtocol { inner: protocol })))
@@ -295,14 +268,9 @@ fn handle_request(
   // A streamed body comes back as its first part, with the rest left to `wvb_response_next`, so a
   // small body is still answered in one call.
   let response = runtime().block_on(async move {
-    let (parts, body) = proto.handle(request).await?.into_parts();
-    let (chunk, rest) = match body {
-      ResponseBody::Bytes(bytes) => (bytes.into_owned(), None),
-      ResponseBody::Stream(mut stream) => match stream.next().await? {
-        Some(chunk) => (chunk, Some(stream)),
-        None => (Vec::new(), None),
-      },
-    };
+    let (parts, mut body) = proto.handle(request).await?.into_parts();
+    let chunk = body.next().await?.unwrap_or_default();
+    let rest = (!body.is_done()).then_some(body);
     Ok::<_, wvb::Error>((parts, chunk, rest))
   });
   match response {
@@ -331,7 +299,7 @@ fn handle_request(
 
 /// The rest of a streamed response body, after the part `wvb_protocol_handle` returned.
 pub struct WvbResponseStream {
-  inner: Arc<tokio::sync::Mutex<Option<Box<dyn ResponseStream>>>>,
+  inner: Arc<tokio::sync::Mutex<Option<ResponseBody>>>,
 }
 
 /// Read the next part of a streamed response body: a `data_result` holding the part, or json
@@ -352,7 +320,13 @@ pub unsafe extern "C" fn wvb_response_stream_next(
       return Ok(None);
     };
     match rest.next().await {
-      Ok(Some(part)) => Ok(Some(part)),
+      Ok(Some(part)) => {
+        // Release the stream (and its file) with the last part.
+        if rest.is_done() {
+          *inner = None;
+        }
+        Ok(Some(part))
+      }
       Ok(None) => {
         *inner = None;
         Ok(None)

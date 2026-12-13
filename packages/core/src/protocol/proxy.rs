@@ -352,7 +352,10 @@ mod tests {
       "text/plain"
     );
     assert_eq!(response.headers().get("etag").unwrap(), "\"v1\"");
-    assert_eq!(response.body().as_bytes().unwrap(), b"Hello World");
+    assert_eq!(
+      response.into_body().into_bytes().await.unwrap(),
+      b"Hello World"
+    );
 
     // A conditional request is forwarded, and so is the `304` the upstream answers it with.
     let conditional = http::Request::builder()
@@ -363,6 +366,6 @@ mod tests {
       .unwrap();
     let response = protocol.handle(conditional).await.unwrap();
     assert_eq!(response.status(), 304);
-    assert!(response.body().as_bytes().unwrap().is_empty());
+    assert!(response.body().is_done());
   }
 }

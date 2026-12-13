@@ -42,7 +42,6 @@ export {
   parseIntegrity,
 } from './integrity.ts';
 export {
-  type BodyMode,
   BundleProtocol,
   type BundleProtocolOptions,
   type HostnameSegment,
