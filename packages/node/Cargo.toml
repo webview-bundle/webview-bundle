@@ -18,8 +18,8 @@ infer       = { workspace = true }
 napi        = { workspace = true, features = ["napi8", "async"] }
 napi-derive = { workspace = true }
 thiserror   = { workspace = true }
-tokio       = { workspace = true, features = ["fs", "io-util"] }
-wvb         = { workspace = true, features = ["full"] }
+tokio       = { workspace = true, features = ["fs", "io-util", "sync"] }
+wvb         = { workspace = true, features = ["runtime"] }
 
 [build-dependencies]
 napi-build = { workspace = true }

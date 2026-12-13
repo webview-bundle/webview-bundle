@@ -7,13 +7,13 @@ pub enum Error {
   #[error("{0}")]
   CoreIo(String),
   #[error("{0}")]
-  CoreCompress(String),
+  CoreCompressionEncode(String),
   #[error("{0}")]
-  CoreDecompress(String),
+  CoreCompressionDecode(String),
   #[error("{0}")]
-  CoreEncode(String),
+  CoreCborEncode(String),
   #[error("{0}")]
-  CoreDecode(String),
+  CoreCborDecode(String),
   #[error("{0}")]
   CoreHttp(String),
   #[error("{0}")]
@@ -85,10 +85,10 @@ impl Error {
   pub fn code(&self) -> &'static str {
     match self {
       Self::CoreIo(_) => "core.io",
-      Self::CoreCompress(_) => "core.compress",
-      Self::CoreDecompress(_) => "core.decompress",
-      Self::CoreEncode(_) => "core.encode",
-      Self::CoreDecode(_) => "core.decode",
+      Self::CoreCompressionEncode(_) => "core.compression_encode",
+      Self::CoreCompressionDecode(_) => "core.compression_decode",
+      Self::CoreCborEncode(_) => "core.cbor_encode",
+      Self::CoreCborDecode(_) => "core.cbor_decode",
       Self::CoreHttp(_) => "core.http",
       Self::CoreHttpInvalidUri(_) => "core.http_invalid_uri",
       Self::CoreCancelled(_) => "core.cancelled",
@@ -131,10 +131,10 @@ impl From<wvb::Error> for Error {
     let message = e.to_string();
     match e.code() {
       ErrorCode::Io => Self::CoreIo(message),
-      ErrorCode::Compress => Self::CoreCompress(message),
-      ErrorCode::Decompress => Self::CoreDecompress(message),
-      ErrorCode::Encode => Self::CoreEncode(message),
-      ErrorCode::Decode => Self::CoreDecode(message),
+      ErrorCode::CompressionEncode => Self::CoreCompressionEncode(message),
+      ErrorCode::CompressionDecode => Self::CoreCompressionDecode(message),
+      ErrorCode::CborEncode => Self::CoreCborEncode(message),
+      ErrorCode::CborDecode => Self::CoreCborDecode(message),
       ErrorCode::Http => Self::CoreHttp(message),
       ErrorCode::HttpInvalidUri => Self::CoreHttpInvalidUri(message),
       ErrorCode::Cancelled => Self::CoreCancelled(message),

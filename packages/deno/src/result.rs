@@ -67,13 +67,6 @@ pub(crate) fn data_result(data: Option<Vec<u8>>) -> *mut WvbResult {
   }
 }
 
-pub(crate) fn checksum_result(checksum: Option<u32>) -> *mut WvbResult {
-  ok_result(
-    checksum.map_or(serde_json::Value::Null, |c| serde_json::json!(c)),
-    Vec::new(),
-  )
-}
-
 /// # Safety
 /// `result` must be null or a valid `WvbResult` pointer.
 #[unsafe(no_mangle)]

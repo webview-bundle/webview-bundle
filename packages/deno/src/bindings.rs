@@ -1,4 +1,5 @@
-use crate::bundle::{BundleHeader, IndexEntry, Version};
+use crate::bundle::{BundleHeader, ByteRange, IndexEntry, Version};
+use crate::compression::Compression;
 use crate::integrity::{IntegrityAlgorithm, IntegrityPolicy};
 use crate::options::{
   BundleBuilderOptions, ChecksumReadOptions, ChecksumWriteOptions, DataReadOptions,
@@ -44,7 +45,9 @@ fn export_bindings() {
   let mut types = TypeCollection::default();
   types.register::<Version>();
   types.register::<BundleHeader>();
+  types.register::<Compression>();
   types.register::<IndexEntry>();
+  types.register::<ByteRange>();
   types.register::<ChecksumReadOptions>();
   types.register::<ChecksumWriteOptions>();
   types.register::<HeaderReadOptions>();

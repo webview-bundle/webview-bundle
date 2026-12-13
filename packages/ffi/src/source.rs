@@ -4,7 +4,10 @@ use crate::bundle::{
 };
 use crate::integrity::IntegrityPolicy;
 use std::collections::HashMap;
+use std::ops::RangeInclusive;
 use std::sync::Arc;
+use tokio::fs::File;
+use tokio::sync::Mutex;
 use wvb::source;
 
 /// Whether a bundle was loaded from the builtin (read-only, shipped with the app)
@@ -269,6 +272,41 @@ impl From<source::ManifestPruneResult> for ManifestPruneResult {
   }
 }
 
+#[derive(uniffi::Record, Clone, Copy, Debug)]
+pub struct ByteRange {
+  pub start: u64,
+  pub end: u64,
+}
+
+impl From<ByteRange> for RangeInclusive<u64> {
+  fn from(value: ByteRange) -> Self {
+    value.start..=value.end
+  }
+}
+
+#[derive(uniffi::Object)]
+pub struct EntryStream {
+  inner: Mutex<Option<wvb::EntryStream<File>>>,
+}
+
+#[uniffi::export(async_runtime = "tokio")]
+impl EntryStream {
+  pub async fn remaining(&self) -> u64 {
+    let inner = self.inner.lock().await;
+    inner.as_ref().map_or(0, |x| x.remaining())
+  }
+
+  pub async fn next_part(&self) -> Result<Option<Vec<u8>>, crate::Error> {
+    let mut inner = self.inner.lock().await;
+    let Some(mut stream) = inner.take() else {
+      return Ok(None);
+    };
+    let part = stream.next_part().await?;
+    *inner = Some(stream);
+    Ok(part)
+  }
+}
+
 /// A descriptor loaded (and cached) by a [`Source`].
 ///
 /// Holds the parsed header/index together with the filepath it was loaded from, so
@@ -286,8 +324,8 @@ impl LoadedDescriptor {
   /// Returns the bundle descriptor (header + index metadata).
   ///
   /// The returned descriptor carries no reference back to the source, so it can
-  /// outlive this `LoadedDescriptor`. It holds only metadata, so its `index()` is
-  /// unsupported; use [`get_data`](LoadedDescriptor::get_data) for entry data.
+  /// outlive this `LoadedDescriptor`. It holds only metadata; use
+  /// [`get_data`](LoadedDescriptor::get_data) for entry data.
   pub fn descriptor(&self) -> Arc<BundleDescriptor> {
     Arc::new(BundleDescriptor {
       inner: BundleDescriptorInner::Arc(self.inner.descriptor().clone()),
@@ -308,11 +346,32 @@ impl LoadedDescriptor {
     Ok(data)
   }
 
-  /// Reads the xxHash-32 checksum for `path`, loading it lazily from disk.
-  /// Returns `None` if `path` does not exist in the bundle.
-  pub async fn get_data_checksum(&self, path: String) -> Result<Option<u32>, crate::Error> {
-    let checksum = self.inner.get_data_checksum(&path).await?;
-    Ok(checksum)
+  pub async fn get_data_ranges(
+    &self,
+    path: String,
+    ranges: Vec<ByteRange>,
+  ) -> Result<Option<Vec<Vec<u8>>>, crate::Error> {
+    let ranges = ranges.into_iter().map(Into::into).collect::<Vec<_>>();
+    let data = self.inner.get_data_ranges(&path, &ranges).await?;
+    Ok(data)
+  }
+
+  #[uniffi::method(default(range = None, part_size = None))]
+  pub async fn stream_data(
+    &self,
+    path: String,
+    range: Option<ByteRange>,
+    part_size: Option<u64>,
+  ) -> Result<Option<Arc<EntryStream>>, crate::Error> {
+    let stream = self.inner.stream_data(&path, range.map(Into::into)).await?;
+    let part_size = part_size.map_or(wvb::DEFAULT_STREAM_PART_SIZE, |x| {
+      usize::try_from(x).unwrap_or(usize::MAX)
+    });
+    Ok(stream.map(|x| {
+      Arc::new(EntryStream {
+        inner: Mutex::new(Some(x.set_part_size(part_size))),
+      })
+    }))
   }
 }
 
@@ -327,7 +386,7 @@ pub struct SourceConfig {
   /// How bundles are checked against their manifest integrity metadata on load.
   #[uniffi(default = None)]
   pub integrity: Option<SourceIntegrityOptions>,
-  /// How each entry's checksum is verified when its data is read.
+  /// How the checksum of each stored chunk is verified when its data is read.
   #[uniffi(default = None)]
   pub data_read_options: Option<DataReadOptions>,
   /// How a bundle's header checksum is verified when its descriptor is read on load.

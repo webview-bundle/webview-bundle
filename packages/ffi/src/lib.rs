@@ -11,6 +11,8 @@ mod android;
 pub mod bundle;
 /// Cancellation primitives for asynchronous operations.
 pub mod cancellation;
+/// How bundle entry data is stored.
+pub mod compression;
 /// Constants shared with the core bundle format and update protocol.
 pub mod consts;
 /// Error values returned by the FFI API.
@@ -25,6 +27,7 @@ pub mod mime;
 pub mod protocol;
 /// Remote update discovery and download APIs.
 pub mod remote;
+mod runtime;
 /// Signature verification APIs.
 pub mod signature;
 /// Builtin and downloaded bundle source APIs.

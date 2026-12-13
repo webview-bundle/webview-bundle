@@ -40,13 +40,6 @@ final class TestRunner: ObservableObject {
             }
         }
 
-        // ── HttpResponse ─────────────────────────────────────────────────
-        test("HttpResponse: init") {
-            let response = HttpResponse(status: 200, headers: ["Content-Type": "text/html"], body: Data())
-            guard response.status == 200 else { throw Fail("status mismatch") }
-            guard response.headers["Content-Type"] == "text/html" else { throw Fail("header mismatch") }
-        }
-
         // ── BundleBuilder ────────────────────────────────────────────────
         test("BundleBuilder: build") {
             let builder = BundleBuilder(version: nil)
@@ -134,13 +127,6 @@ final class TestRunner: ObservableObject {
             guard descriptor.getIndexEntry(path: "/index.js") != nil else { throw Fail("getIndexEntry returned nil") }
         }
 
-        test("Bundle: getDataChecksum") {
-            let builder = BundleBuilder(version: nil)
-            _ = try builder.insertEntry(path: "/index.js", data: indexJs, contentType: nil, headers: nil)
-            let bundle = try builder.build(options: nil)
-            guard try bundle.getDataChecksum(path: "/index.js") != nil else { throw Fail("checksum should not be nil") }
-            guard try bundle.getDataChecksum(path: "/not_exists") == nil else { throw Fail("checksum should be nil") }
-        }
 
         // ── Read/Write ───────────────────────────────────────────────────
         test("Read/Write: bytes roundtrip") {
@@ -184,9 +170,9 @@ final class TestRunner: ObservableObject {
             try await withSource { source in
                 let handler = BundleProtocolHandler(source: source)
                 let response = try await handler.handle(method: .get, uri: "https://app.wvb/index.html", headers: nil)
-                guard response.status == 200 else { throw Fail("status=\(response.status)") }
-                guard !response.body.isEmpty else { throw Fail("body should not be empty") }
-                guard response.headers["content-type"] != nil else { throw Fail("content-type header missing") }
+                guard response.status() == 200 else { throw Fail("status=\(response.status())") }
+                guard !response.chunk().isEmpty else { throw Fail("body should not be empty") }
+                guard response.headers()["content-type"] != nil else { throw Fail("content-type header missing") }
             }
         }
 
@@ -194,7 +180,7 @@ final class TestRunner: ObservableObject {
             try await withSource { source in
                 let handler = BundleProtocolHandler(source: source)
                 let response = try await handler.handle(method: .get, uri: "https://app.wvb/", headers: nil)
-                guard response.status == 200 else { throw Fail("status=\(response.status)") }
+                guard response.status() == 200 else { throw Fail("status=\(response.status())") }
             }
         }
 
@@ -202,7 +188,7 @@ final class TestRunner: ObservableObject {
             try await withSource { source in
                 let handler = BundleProtocolHandler(source: source)
                 let response = try await handler.handle(method: .get, uri: "https://app.wvb/not_found.html", headers: nil)
-                guard response.status == 404 else { throw Fail("status=\(response.status)") }
+                guard response.status() == 404 else { throw Fail("status=\(response.status())") }
             }
         }
 
@@ -210,8 +196,80 @@ final class TestRunner: ObservableObject {
             try await withSource { source in
                 let handler = BundleProtocolHandler(source: source)
                 let response = try await handler.handle(method: .head, uri: "https://app.wvb/index.html", headers: nil)
-                guard response.status == 200 else { throw Fail("status=\(response.status)") }
-                guard response.body.isEmpty else { throw Fail("HEAD response body must be empty") }
+                guard response.status() == 200 else { throw Fail("status=\(response.status())") }
+                guard response.chunk().isEmpty else { throw Fail("HEAD response body must be empty") }
+            }
+        }
+
+        // ── Range requests on media ──────────────────────────────────────
+        await testAsync("Bundle: media entry is stored without compression") {
+            try await withMediaSource { source, media in
+                let descriptor = try await source.fetchDescriptor(bundleName: "app")
+                guard let entry = descriptor.getIndexEntry(path: "/video.mp4") else { throw Fail("missing /video.mp4") }
+                guard entry.compression == .no else { throw Fail("compression=\(entry.compression)") }
+                guard entry.len == UInt64(media.count) else { throw Fail("len=\(entry.len)") }
+                guard descriptor.getIndexEntry(path: "/video.lz4.mp4")?.compression == .lz4 else {
+                    throw Fail("/video.lz4.mp4 should be lz4")
+                }
+            }
+        }
+
+        await testAsync("BundleProtocolHandler: single range of media") {
+            try await withMediaSource { source, media in
+                let handler = BundleProtocolHandler(source: source)
+                for path in ["/video.mp4", "/video.lz4.mp4"] {
+                    let response = try await handler.handle(
+                        method: .get, uri: "https://app.wvb\(path)", headers: ["range": "bytes=2000000-2000099"])
+                    guard response.status() == 206 else { throw Fail("\(path) status=\(response.status())") }
+                    let contentRange = response.headers()["content-range"]
+                    guard contentRange == "bytes 2000000-2000099/\(media.count)" else {
+                        throw Fail("\(path) content-range=\(contentRange ?? "nil")")
+                    }
+                    guard response.chunk() == media.subdata(in: 2_000_000..<2_000_100) else { throw Fail("\(path) body mismatch") }
+                }
+            }
+        }
+
+        await testAsync("BundleProtocolHandler: suffix and open-ended ranges of media") {
+            try await withMediaSource { source, media in
+                let handler = BundleProtocolHandler(source: source)
+                let suffix = try await handler.handle(method: .get, uri: "https://app.wvb/video.mp4", headers: ["range": "bytes=-100"])
+                guard suffix.status() == 206, suffix.chunk() == media.suffix(100) else { throw Fail("suffix status=\(suffix.status())") }
+                let open = try await handler.handle(method: .get, uri: "https://app.wvb/video.mp4", headers: ["range": "bytes=0-"])
+                guard open.status() == 206 else { throw Fail("open status=\(open.status())") }
+                // An open-ended range is answered with the whole entry, streamed as it is over 1 MiB.
+                guard !open.isDone() else { throw Fail("open should be streamed") }
+                let whole = try await open.bytes()
+                guard whole == media else { throw Fail("open body length=\(whole.count)") }
+            }
+        }
+
+        await testAsync("BundleProtocolHandler: multi range and 416 of media") {
+            try await withMediaSource { source, media in
+                let handler = BundleProtocolHandler(source: source)
+                let multi = try await handler.handle(
+                    method: .get, uri: "https://app.wvb/video.mp4", headers: ["range": "bytes=0-9,2999990-2999999"])
+                guard multi.status() == 206 else { throw Fail("multi status=\(multi.status())") }
+                let prefix = "multipart/byteranges; boundary="
+                guard let contentType = multi.headers()["content-type"], contentType.hasPrefix(prefix) else {
+                    throw Fail("not multipart")
+                }
+                let boundary = contentType.dropFirst(prefix.count)
+                // Each range is streamed as its own part, so read past `chunk()`.
+                let body = try await multi.bytes()
+                var expected = Data()
+                for (start, end) in [(0, 9), (2_999_990, 2_999_999)] {
+                    expected.append(Data("\r\n--\(boundary)\r\ncontent-type: video/mp4\r\ncontent-range: bytes \(start)-\(end)/\(media.count)\r\n\r\n".utf8))
+                    expected.append(media.subdata(in: start..<(end + 1)))
+                }
+                expected.append(Data("\r\n--\(boundary)--\r\n".utf8))
+                guard body == expected else { throw Fail("multipart body mismatch (\(body.count) bytes)") }
+                guard multi.headers()["content-length"] == "\(body.count)" else {
+                    throw Fail("content-length=\(multi.headers()["content-length"] ?? "nil"), body=\(body.count)")
+                }
+                let unsatisfiable = try await handler.handle(
+                    method: .get, uri: "https://app.wvb/video.mp4", headers: ["range": "bytes=\(media.count)-"])
+                guard unsatisfiable.status() == 416 else { throw Fail("416 status=\(unsatisfiable.status())") }
             }
         }
 
@@ -238,8 +296,8 @@ final class TestRunner: ObservableObject {
             try await withBuiltinSource { source in
                 let handler = BundleProtocolHandler(source: source)
                 let response = try await handler.handle(method: .get, uri: "https://app.wvb/index.html", headers: nil)
-                guard response.status == 200 else { throw Fail("status=\(response.status)") }
-                guard !response.body.isEmpty else { throw Fail("body should not be empty") }
+                guard response.status() == 200 else { throw Fail("status=\(response.status())") }
+                guard !response.chunk().isEmpty else { throw Fail("body should not be empty") }
             }
         }
 
@@ -248,9 +306,9 @@ final class TestRunner: ObservableObject {
                 let options = BundleProtocolOptions(pathResolver: .exact)
                 let handler = BundleProtocolHandler(source: source, options: options)
                 let served = try await handler.handle(method: .get, uri: "https://app.wvb/index.html", headers: nil)
-                guard served.status == 200 else { throw Fail("status=\(served.status)") }
+                guard served.status() == 200 else { throw Fail("status=\(served.status())") }
                 let response = try await handler.handle(method: .get, uri: "https://app.wvb/", headers: nil)
-                guard response.status == 404 else { throw Fail("status=\(response.status)") }
+                guard response.status() == 404 else { throw Fail("status=\(response.status())") }
             }
         }
 
@@ -261,7 +319,7 @@ final class TestRunner: ObservableObject {
                 )
                 let handler = BundleProtocolHandler(source: source, options: options)
                 let served = try await handler.handle(method: .get, uri: "https://app.wvb/index.html", headers: nil)
-                guard served.status == 200 else { throw Fail("status=\(served.status)") }
+                guard served.status() == 200 else { throw Fail("status=\(served.status())") }
                 var didThrow = false
                 do {
                     _ = try await handler.handle(method: .get, uri: "https://app.example.com/index.html", headers: nil)
@@ -286,7 +344,7 @@ final class TestRunner: ObservableObject {
                     headers: nil,
                     body: Data(#"{"hello":"world"}"#.utf8)
                 )
-                guard response.status == 405 else { throw Fail("status=\(response.status)") }
+                guard response.status() == 405 else { throw Fail("status=\(response.status())") }
             }
         }
 
@@ -369,6 +427,37 @@ final class TestRunner: ObservableObject {
             remoteManifestFilepath: nil
         ))
         try await block(source)
+    }
+
+    /// A source whose `app` bundle holds the same 3 MB media stored as-is (`/video.mp4`) and
+    /// lz4-compressed (`/video.lz4.mp4`).
+    private func withMediaSource(_ block: (Source, Data) async throws -> Void) async throws {
+        let tmpDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("wvb-media-\(Int.random(in: 0..<Int.max))")
+        let remoteDir = tmpDir.appendingPathComponent("remote")
+        let appDir = remoteDir.appendingPathComponent("app")
+        let builtinDir = tmpDir.appendingPathComponent("builtin")
+        try FileManager.default.createDirectory(at: appDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: builtinDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+        let manifest = #"{"manifestVersion":1,"bundles":{"app":{"versions":{"1.0.0":{}},"currentVersion":"1.0.0"}}}"#
+        try Data(manifest.utf8).write(to: remoteDir.appendingPathComponent("manifest.json"))
+
+        let media = Data((0..<3_000_000).map { UInt8(($0 * 31) % 251) })
+        let builder = BundleBuilder(version: nil)
+        _ = try builder.insertEntry(path: "/video.mp4", data: media, contentType: "video/mp4", headers: nil, compression: .no)
+        _ = try builder.insertEntry(path: "/video.lz4.mp4", data: media, contentType: "video/mp4", headers: nil, compression: .lz4)
+        try writeBundleToBytes(bundle: try builder.build(options: nil))
+            .write(to: appDir.appendingPathComponent("1.0.0.wvb"))
+
+        let source = try Source(config: SourceConfig(
+            builtinDir: builtinDir.path,
+            remoteDir: remoteDir.path,
+            builtinManifestFilepath: nil,
+            remoteManifestFilepath: nil
+        ))
+        try await block(source, media)
     }
 }
 

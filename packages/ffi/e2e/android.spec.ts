@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
+import { execa } from 'execa';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { remote } from 'webdriverio';
 import { type AppiumServer, ensureAppiumDrivers, startAppiumServer } from './appium.js';
@@ -66,6 +67,9 @@ beforeAll(async () => {
 
   await ensureAppiumDrivers(['uiautomator2']);
   device = await ensureAndroidDevice(AVD);
+  // Appium skips installing an APK whose version is already installed, and the app keeps its
+  // copied fixtures across installs, so start from a clean install of the freshly built APK.
+  await execa('adb', ['-s', device.udid, 'uninstall', APP_PACKAGE], { reject: false });
   server = await startAppiumServer();
 
   driver = await remote({

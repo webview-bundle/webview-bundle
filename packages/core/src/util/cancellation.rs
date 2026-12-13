@@ -22,10 +22,12 @@ impl Cancellation {
     self.0.is_cancelled()
   }
 
+  #[cfg(feature = "remote")]
   pub(crate) async fn cancelled(&self) {
     self.0.cancelled().await
   }
 
+  #[cfg(feature = "remote")]
   pub(crate) async fn run_until_cancelled<F>(&self, fut: F) -> crate::Result<F::Output>
   where
     F: Future,

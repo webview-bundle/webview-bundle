@@ -138,6 +138,8 @@ const SYMBOLS = {
     result: 'pointer',
     nonblocking: true,
   },
+  wvb_response_stream_next: { parameters: ['pointer'], result: 'pointer', nonblocking: true },
+  wvb_response_stream_free: { parameters: ['pointer'], result: 'void' },
   // Remote
   wvb_remote_new: { parameters: ['buffer'], result: 'pointer' },
   wvb_remote_free: { parameters: ['pointer'], result: 'void' },
@@ -181,14 +183,13 @@ const SYMBOLS = {
   wvb_write_bundle_to_bytes: { parameters: ['pointer'], result: 'pointer' },
   // Bundle handle (data already in memory → blocking).
   wvb_bundle_get_data: { parameters: ['pointer', 'buffer'], result: 'pointer' },
-  wvb_bundle_get_data_checksum: { parameters: ['pointer', 'buffer'], result: 'pointer' },
   wvb_bundle_header: { parameters: ['pointer'], result: 'pointer' },
   wvb_bundle_index: { parameters: ['pointer'], result: 'pointer' },
   wvb_bundle_free: { parameters: ['pointer'], result: 'void' },
   // BundleBuilder
   wvb_bundle_builder_new: { parameters: [], result: 'pointer' },
   wvb_bundle_builder_insert_entry: {
-    parameters: ['pointer', 'buffer', 'buffer', 'usize', 'buffer', 'buffer'],
+    parameters: ['pointer', 'buffer', 'buffer', 'usize', 'buffer', 'buffer', 'buffer'],
     result: 'pointer',
   },
   wvb_bundle_builder_remove_entry: { parameters: ['pointer', 'buffer'], result: 'pointer' },
@@ -202,11 +203,6 @@ const SYMBOLS = {
     result: 'pointer',
     nonblocking: true,
   },
-  wvb_descriptor_get_data_checksum: {
-    parameters: ['pointer', 'buffer', 'buffer'],
-    result: 'pointer',
-    nonblocking: true,
-  },
   wvb_descriptor_header: { parameters: ['pointer'], result: 'pointer' },
   wvb_descriptor_index: { parameters: ['pointer'], result: 'pointer' },
   wvb_descriptor_free: { parameters: ['pointer'], result: 'void' },
@@ -216,14 +212,22 @@ const SYMBOLS = {
     result: 'pointer',
     nonblocking: true,
   },
-  wvb_loaded_descriptor_get_data_checksum: {
-    parameters: ['pointer', 'buffer'],
+  wvb_loaded_descriptor_get_data_ranges: {
+    parameters: ['pointer', 'buffer', 'buffer'],
+    result: 'pointer',
+    nonblocking: true,
+  },
+  wvb_loaded_descriptor_stream_data: {
+    parameters: ['pointer', 'buffer', 'buffer', 'i64'],
     result: 'pointer',
     nonblocking: true,
   },
   wvb_loaded_descriptor_header: { parameters: ['pointer'], result: 'pointer' },
   wvb_loaded_descriptor_index: { parameters: ['pointer'], result: 'pointer' },
   wvb_loaded_descriptor_free: { parameters: ['pointer'], result: 'void' },
+  wvb_entry_stream_remaining: { parameters: ['pointer'], result: 'pointer', nonblocking: true },
+  wvb_entry_stream_next_part: { parameters: ['pointer'], result: 'pointer', nonblocking: true },
+  wvb_entry_stream_free: { parameters: ['pointer'], result: 'void' },
   // Integrity (→ WvbResult). Pure hashing over bytes already in memory → blocking.
   wvb_compute_integrity: { parameters: ['buffer', 'buffer', 'usize'], result: 'pointer' },
   wvb_parse_integrity: { parameters: ['buffer'], result: 'pointer' },
@@ -374,10 +378,92 @@ function copyBytes(ptr: Deno.PointerValue, len: number): Uint8Array<ArrayBuffer>
   return out;
 }
 
+/**
+ * HTTP response returned by a protocol handler.
+ *
+ * The body comes in `chunk`, and unless `done`, in the parts `next()` returns after it (a body
+ * larger than the protocol's part size). Use `bytes()` to read a body into memory as a whole, and
+ * `close()` to release a streamed body that is not read to the end.
+ *
+ * ```ts
+ * const response = await protocol.handle('get', 'bundle://app/video.mp4');
+ * sink.write(response.chunk);
+ * for (let part = await response.next(); part != null; part = await response.next()) {
+ *   sink.write(part);
+ * }
+ * ```
+ */
 export interface HttpResponse {
   status: number;
   headers: Record<string, string>;
-  body: Uint8Array<ArrayBuffer>;
+  /** The body if `done`; otherwise its first part, followed by the parts of `next()`. */
+  chunk: Uint8Array<ArrayBuffer>;
+  /** Whether `chunk` is known to hold the whole body. */
+  done: boolean;
+  /** Reads the next part of the body after `chunk`, or `null` once the body is finished. */
+  next(): Promise<Uint8Array<ArrayBuffer> | null>;
+  /** Reads the whole body into memory: `chunk` and the parts `next()` has not returned yet. */
+  bytes(): Promise<Uint8Array<ArrayBuffer>>;
+  /** Releases the rest of a streamed body without reading it. */
+  close(): void;
+}
+
+const responseStreams = new FinalizationRegistry<bigint>(address => {
+  const ptr = Deno.UnsafePointer.create(address);
+  if (ptr !== null && lib !== null) {
+    lib.symbols.wvb_response_stream_free(ptr);
+  }
+});
+
+/** The rest of a streamed body: parts are read one at a time, and the native stream is freed once
+ * it is finished, closed, or garbage collected. */
+class ResponseStream {
+  #ptr: Deno.PointerValue;
+  #pending: Promise<unknown> = Promise.resolve();
+
+  constructor(ptr: NonNullable<Deno.PointerValue>) {
+    this.#ptr = ptr;
+    responseStreams.register(this, Deno.UnsafePointer.value(ptr) as bigint, this);
+  }
+
+  next(): Promise<Uint8Array<ArrayBuffer> | null> {
+    // The handle as it is now: a read asked for before `close()` still runs, and `close()` waits
+    // for it.
+    const ptr = this.#ptr;
+    const part = this.#pending.then(() => this.#read(ptr));
+    this.#pending = part.catch(() => {});
+    return part;
+  }
+
+  async #read(ptr: Deno.PointerValue): Promise<Uint8Array<ArrayBuffer> | null> {
+    if (ptr === null) {
+      return null;
+    }
+    const l = getLib();
+    try {
+      const { json, body } = readResult(l, await l.symbols.wvb_response_stream_next(ptr));
+      if (JSON.parse(json) === null) {
+        this.close();
+        return null;
+      }
+      return body;
+    } catch (error) {
+      this.close();
+      throw error;
+    }
+  }
+
+  close(): void {
+    const ptr = this.#ptr;
+    if (ptr === null) {
+      return;
+    }
+    // The reads asked for before this may still run on a worker thread with the handle, so it's
+    // freed once they are over.
+    this.#ptr = null;
+    responseStreams.unregister(this);
+    this.#pending = this.#pending.then(() => getLib().symbols.wvb_response_stream_free(ptr));
+  }
 }
 
 /** A decoded data-API result: parsed JSON payload + optional body bytes. */
@@ -431,12 +517,40 @@ export function readHandle(
  * {@link readResult}) instead of answering, so hosts decide what response an error becomes.
  */
 export function readResponse(l: WvbLib, resultPtr: Deno.PointerValue): HttpResponse {
-  const { json, body } = readResult(l, resultPtr);
-  const { status, headers } = JSON.parse(json) as {
+  const { json, body: chunk } = readResult(l, resultPtr);
+  const { status, headers, stream } = JSON.parse(json) as {
     status: number;
     headers: Record<string, string>;
+    stream: string | null;
   };
-  return { status, headers, body };
+  const ptr = stream != null ? Deno.UnsafePointer.create(BigInt(stream)) : null;
+  const rest = ptr !== null ? new ResponseStream(ptr) : null;
+  return {
+    status,
+    headers,
+    chunk,
+    done: rest === null,
+    next: () => rest?.next() ?? Promise.resolve(null),
+    async bytes() {
+      if (rest === null) {
+        return chunk;
+      }
+      const parts = [chunk];
+      let len = chunk.length;
+      for (let part = await rest.next(); part != null; part = await rest.next()) {
+        parts.push(part);
+        len += part.length;
+      }
+      const out = new Uint8Array(len);
+      let at = 0;
+      for (const part of parts) {
+        out.set(part, at);
+        at += part.length;
+      }
+      return out;
+    },
+    close: () => rest?.close(),
+  };
 }
 
 /** The JSON payload of a blocking data call. */

@@ -102,24 +102,24 @@ impl TestingBundle {
     self
   }
 
-  /// The offset, within the bytes of the `.wvb` file, of the compressed data of `path`.
+  /// The offset, within the bytes of the `.wvb` file, of the stored data of `path`.
   ///
-  /// An entry is stored as `[compressed bytes][4-byte checksum]`, so flipping a byte at this
-  /// offset corrupts the payload while leaving its checksum intact — which is what a
-  /// checksum-verifying read is supposed to catch. Flipping a byte of the payload's leading
-  /// length prefix instead surfaces as a decompression error, so tests that mean to exercise
-  /// the checksum should target this offset.
+  /// Each chunk of an entry is stored as `[stored bytes][4-byte checksum]`, so flipping a byte
+  /// at this offset corrupts the first chunk while leaving its checksum intact — which is what
+  /// a checksum-verifying read is supposed to catch.
   pub fn entry_data_offset(&self, path: &str) -> anyhow::Result<usize> {
     let (descriptor, entry_offset, _) = self.entry_position(path)?;
     Ok((descriptor.header().index_end_offset() + entry_offset) as usize)
   }
 
-  /// The offset, within the bytes of the `.wvb` file, of the 4-byte checksum of `path`.
+  /// The offset, within the bytes of the `.wvb` file, of the 4-byte checksum of the first chunk
+  /// of `path`.
   pub fn entry_checksum_offset(&self, path: &str) -> anyhow::Result<usize> {
-    let (descriptor, entry_offset, entry_len) = self.entry_position(path)?;
-    Ok((descriptor.header().index_end_offset() + entry_offset + entry_len) as usize)
+    let (descriptor, entry_offset, first_chunk_len) = self.entry_position(path)?;
+    Ok((descriptor.header().index_end_offset() + entry_offset + first_chunk_len) as usize)
   }
 
+  /// The descriptor, the offset of the entry at `path` and the stored length of its first chunk.
   fn entry_position(&self, path: &str) -> anyhow::Result<(BundleDescriptor, u64, u64)> {
     let data = self.make_bundle_data()?;
     let descriptor: BundleDescriptor = BundleReader::new(Cursor::new(&data)).read()?;
@@ -127,8 +127,9 @@ impl TestingBundle {
       .index()
       .get_entry(path)
       .ok_or_else(|| anyhow::anyhow!("no entry at {path:?}"))?;
-    let (offset, len) = (entry.offset(), entry.len());
-    Ok((descriptor, offset, len))
+    let first_chunk_len = entry.chunks().first().copied().unwrap_or(0) as u64;
+    let offset = entry.offset();
+    Ok((descriptor, offset, first_chunk_len))
   }
 }
 

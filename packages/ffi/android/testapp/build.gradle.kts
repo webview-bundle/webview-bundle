@@ -36,6 +36,11 @@ android {
         viewBinding = true
     }
 
+    sourceSets {
+        // The media fixture shared with the desktop e2e suites (`RangeWebViewActivity`).
+        getByName("main").assets.srcDir("../../../core/tests/fixtures/media")
+    }
+
 }
 
 dependencies {

@@ -24,9 +24,10 @@
     "tinyglobby": "^0.2.14",
     "typanion": "^3.14.0",
     "typescript": "catalog:",
+    "undici": "^7.28.0",
     "vite": "^8.1.6",
     "vitest": "catalog:",
-    "webdriverio": "9.27.2",
+    "webdriverio": "9.33.1",
     "yazl": "^3.3.1",
     "zod": "^4.6.7"
   }

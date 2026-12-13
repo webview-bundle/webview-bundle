@@ -25,6 +25,13 @@ export interface BundleRoute {
    * `/about` → `/about/index.html`).
    */
   pathResolver?: UriPathResolver;
+  /**
+   * The size of the parts a response body is read in, about (default: 1 MiB). A body larger than
+   * this is streamed from the bundle file part by part instead of read into memory.
+   */
+  partSize?: number;
+  /** The most bytes a response to a range request holds (default: no limit). */
+  maxRangeLength?: number;
   errorResponse?: ErrorResponse;
 }
 
@@ -168,6 +175,8 @@ function toHandler({ mountPath, route }: Mount, source: Source): Handler {
   }
   const protocol = new BundleProtocol(source, {
     pathResolver: route.pathResolver,
+    partSize: route.partSize,
+    maxRangeLength: route.maxRangeLength,
   });
   return {
     mountPath,
