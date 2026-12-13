@@ -27,6 +27,12 @@ impl SignatureVerifier for SignatureVerify {
       Self::EcdsaSecp384r1(key) => key.verify(message, signature).await,
       #[cfg(feature = "signature-ed25519")]
       Self::Ed25519(key) => key.verify(message, signature).await,
+      #[cfg(feature = "signature-ml-dsa")]
+      Self::MlDsa44(key) => key.verify(message, signature).await,
+      #[cfg(feature = "signature-ml-dsa")]
+      Self::MlDsa65(key) => key.verify(message, signature).await,
+      #[cfg(feature = "signature-ml-dsa")]
+      Self::MlDsa87(key) => key.verify(message, signature).await,
       Self::Custom(verify) => {
         match verify(message, signature)
           .await

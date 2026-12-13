@@ -1,6 +1,7 @@
 import { type Env, Hono, type Schema } from 'hono';
 import type { BlankEnv, BlankSchema } from 'hono/types';
 import { generateUpdateDataETag } from '../etag.js';
+import { stringifyUpdateData } from '../utils.js';
 import type { Config, ErrorContext } from './config.js';
 import { Exception } from './exception.js';
 import { parseRuntimeVersion } from './runtime.js';
@@ -104,7 +105,9 @@ export function buildServer<
       c.header('wvb-signature', serializeSignature(signature));
     }
 
-    return c.json(update.data, 200);
+    // Important: The response sent to the client must contain the same raw values as
+    // the response data used for the signature.
+    return c.body(stringifyUpdateData(update.data), 200);
   });
 
   app.get('/bundles/:name/:version', async c => {

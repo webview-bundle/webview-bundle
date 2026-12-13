@@ -193,6 +193,19 @@ Bundle metadata can include optional `integrity`, `downloadUrl` and string-value
 The optional `wvb-signature` response header contains a signature of the raw update response body,
 formatted as `key_id="key1", alg="ed25519", sig="<base64 signature>"`.
 
+`alg` is one of the following, each behind a `signature-*` cargo feature:
+
+| `alg`                   | Feature                           | Base64 signature |
+| ----------------------- | --------------------------------- | ---------------- |
+| `rsa-pkcs1-v1_5-sha256` | `signature-rsa-pkcs1-v1_5-sha256` | by key size      |
+| `rsa-pss-sha256`        | `signature-rsa-pss-sha256`        | by key size      |
+| `ecdsa-secp256r1`       | `signature-ecdsa-secp256r1`       | 88 characters    |
+| `ecdsa-secp384r1`       | `signature-ecdsa-secp384r1`       | 128 characters   |
+| `ed25519`               | `signature-ed25519`               | 88 characters    |
+| `ml-dsa-44`             | `signature-ml-dsa`                | 3,228 characters |
+| `ml-dsa-65`             | `signature-ml-dsa`                | 4,412 characters |
+| `ml-dsa-87`             | `signature-ml-dsa`                | 6,172 characters |
+
 #### Exceptions
 
 If no update is available, the server will return a 204 No Content response.

@@ -4,12 +4,7 @@ use tauri::{
   plugin::{Builder, TauriPlugin},
 };
 
-/// Tauri plugin configuration builders.
 pub use config::*;
-/// Error values returned by the Tauri integration.
-pub use wvb::signature::{
-  EcdsaSecp256r1, EcdsaSecp384r1, Ed25519, RsaPkcs1V15Sha256, RsaPssSha256,
-};
 
 #[cfg(target_os = "android")]
 /// Android-specific builtin-bundle support.

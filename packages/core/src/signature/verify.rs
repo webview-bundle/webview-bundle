@@ -59,6 +59,12 @@ pub enum SignatureVerify {
   EcdsaSecp384r1(crate::signature::EcdsaSecp384r1),
   #[cfg(feature = "signature-ed25519")]
   Ed25519(crate::signature::Ed25519),
+  #[cfg(feature = "signature-ml-dsa")]
+  MlDsa44(crate::signature::MlDsa44),
+  #[cfg(feature = "signature-ml-dsa")]
+  MlDsa65(crate::signature::MlDsa65),
+  #[cfg(feature = "signature-ml-dsa")]
+  MlDsa87(crate::signature::MlDsa87),
   Custom(Arc<CustomVerify>),
 }
 
@@ -75,6 +81,12 @@ impl SignatureVerify {
       SignatureVerify::EcdsaSecp384r1(_) => SignatureAlgorithm::EcdsaSecp384r1,
       #[cfg(feature = "signature-ed25519")]
       SignatureVerify::Ed25519(_) => SignatureAlgorithm::Ed25519,
+      #[cfg(feature = "signature-ml-dsa")]
+      SignatureVerify::MlDsa44(_) => SignatureAlgorithm::MlDsa44,
+      #[cfg(feature = "signature-ml-dsa")]
+      SignatureVerify::MlDsa65(_) => SignatureAlgorithm::MlDsa65,
+      #[cfg(feature = "signature-ml-dsa")]
+      SignatureVerify::MlDsa87(_) => SignatureAlgorithm::MlDsa87,
       SignatureVerify::Custom(_) => SignatureAlgorithm::Custom,
     }
   }
@@ -93,6 +105,12 @@ impl std::fmt::Debug for SignatureVerify {
       Self::EcdsaSecp384r1(_) => "EcdsaSecp384r1",
       #[cfg(feature = "signature-ed25519")]
       Self::Ed25519(_) => "Ed25519",
+      #[cfg(feature = "signature-ml-dsa")]
+      Self::MlDsa44(_) => "MlDsa44",
+      #[cfg(feature = "signature-ml-dsa")]
+      Self::MlDsa65(_) => "MlDsa65",
+      #[cfg(feature = "signature-ml-dsa")]
+      Self::MlDsa87(_) => "MlDsa87",
       Self::Custom(_) => "Custom",
     };
     write!(f, "SignatureKey::{name}")

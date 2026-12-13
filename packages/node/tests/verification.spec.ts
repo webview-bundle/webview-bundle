@@ -184,6 +184,81 @@ describe('update signature verification (producer -> core)', () => {
     expect(errorCode(error)).toBe<ErrorCode>('core.signature_verify_failed');
   });
 
+  // ML-DSA keys in every format WebCrypto exports, at every level.
+  it.each([
+    ['ML-DSA-44', 'ml-dsa-44'],
+    ['ML-DSA-65', 'ml-dsa-65'],
+    ['ML-DSA-87', 'ml-dsa-87'],
+  ] as const)('verifies an update signed with %s', async (name, algorithm) => {
+    const kp = (await subtle.generateKey({ name } as unknown as AlgorithmIdentifier, true, [
+      'sign',
+      'verify',
+    ])) as CryptoKeyPair;
+    server.signer = async ({ body }) =>
+      Buffer.from(
+        await subtle.sign(
+          { name } as unknown as AlgorithmIdentifier,
+          kp.privateKey,
+          new Uint8Array(body)
+        )
+      ).toString('base64');
+    const spki = Buffer.from(await subtle.exportKey('spki', kp.publicKey));
+    const pem = `-----BEGIN PUBLIC KEY-----\n${spki
+      .toString('base64')
+      .match(/.{1,64}/g)
+      ?.join('\n')}\n-----END PUBLIC KEY-----\n`;
+    const raw = Buffer.from(await subtle.exportKey('raw-public' as unknown as 'raw', kp.publicKey));
+
+    for (const key of [
+      { format: 'raw', data: raw },
+      { format: 'spki_der', data: spki },
+      { format: 'spki_pem', data: pem },
+    ] as const) {
+      // `Remote` keeps no update, so every request is signed and verified.
+      const resp = await new Remote({ baseUrl: server.baseUrl }).getUpdate({
+        expectSignature: { id: 'key-2026', verify: { algorithm, key } },
+      });
+      expect(resp?.update.bundles).toEqual([{ name: 'app', version: '1.0.0' }]);
+      expect(resp?.signature?.alg).toBe(algorithm);
+    }
+    expect(server.lastRequest?.headers.get('wvb-expect-signature')).toBe(
+      `key_id="key-2026", alg="${algorithm}"`
+    );
+
+    // A key of another pair does not verify.
+    const other = (await subtle.generateKey({ name } as unknown as AlgorithmIdentifier, true, [
+      'sign',
+      'verify',
+    ])) as CryptoKeyPair;
+    const error = await new Remote({ baseUrl: server.baseUrl })
+      .getUpdate({
+        expectSignature: {
+          id: 'key-2026',
+          verify: {
+            algorithm,
+            key: {
+              format: 'spki_der',
+              data: Buffer.from(await subtle.exportKey('spki', other.publicKey)),
+            },
+          },
+        },
+      })
+      .catch(e => e);
+    expect(errorCode(error)).toBe<ErrorCode>('core.signature_verify_failed');
+  });
+
+  it('rejects an ML-DSA key in a format it has no key in', () => {
+    const error = caught(() =>
+      new Remote({ baseUrl: server.baseUrl }).getUpdate({
+        expectSignature: {
+          id: 'key-2026',
+          verify: { algorithm: 'ml-dsa-65', key: { format: 'sec1', data: Buffer.alloc(1952) } },
+        },
+      })
+    );
+    expect((error as Error).message).toContain('unsupported key format');
+  });
+
   it('rejects a key whose data does not match its format', () => {
     const error = caught(() =>
       new Remote({ baseUrl: server.baseUrl }).getUpdate({

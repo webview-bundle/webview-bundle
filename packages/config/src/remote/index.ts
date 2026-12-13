@@ -14,6 +14,7 @@ export type {
   SignatureSignConfig,
   SignatureSigner,
   SignatureSignFn,
+  SignatureSignFnResult,
   SignatureSigningKeyConfig,
   SigningKeyFormat,
 } from './signature.js';

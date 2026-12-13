@@ -607,6 +607,41 @@ mod tests {
     assert_eq!(signature.alg, "ed25519");
   }
 
+  #[cfg(all(feature = "signature", feature = "signature-ml-dsa"))]
+  #[tokio::test]
+  async fn verifies_signature_over_the_response_body_ml_dsa_87() {
+    use crate::signature::{MlDsa87, SignatureVerify, SignatureVerifyKey};
+    use base64ct::{Base64, Encoding};
+    use ml_dsa::{Keypair, Seed, SigningKey};
+
+    let signing_key = SigningKey::<ml_dsa::MlDsa87>::from_seed(&Seed::from([7u8; 32]));
+    let signature = signing_key
+      .expanded_key()
+      .sign_deterministic(UPDATE_BODY.as_bytes(), &[])
+      .unwrap();
+    let header = format!(
+      "key_id=\"pq\", alg=\"ml-dsa-87\", sig=\"{}\"",
+      Base64::encode_string(&signature.encode())
+    );
+    assert!(header.len() > 6 * 1024, "{}", header.len());
+    let (server, _) = mock_server(200, vec![("wvb-signature", header.as_str())], UPDATE_BODY);
+    let key = MlDsa87::from_public_key_bytes(&signing_key.verifying_key().encode()).unwrap();
+    let options = RemoteGetUpdateOptions::default().expect_signature(SignatureVerifyKey::new(
+      Some("pq"),
+      SignatureVerify::MlDsa87(key),
+    ));
+
+    let update = remote(server.base_url())
+      .get_update(Some(options))
+      .await
+      .unwrap()
+      .unwrap();
+
+    let signature = update.signature.unwrap();
+    assert_eq!(signature.key_id, "pq");
+    assert_eq!(signature.alg, "ml-dsa-87");
+  }
+
   #[cfg(all(feature = "signature", feature = "signature-ed25519"))]
   #[tokio::test]
   async fn errors_when_the_server_has_no_such_signature_key() {

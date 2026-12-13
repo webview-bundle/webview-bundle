@@ -30,6 +30,18 @@ pub enum SignatureVerify {
   RsaPssSha256 {
     key: RsaVerifyingKey,
   },
+  /// ML-DSA-44 (FIPS 204), post-quantum.
+  MlDsa44 {
+    key: MlDsaVerifyingKey,
+  },
+  /// ML-DSA-65 (FIPS 204), post-quantum.
+  MlDsa65 {
+    key: MlDsaVerifyingKey,
+  },
+  /// ML-DSA-87 (FIPS 204), post-quantum.
+  MlDsa87 {
+    key: MlDsaVerifyingKey,
+  },
   Custom {
     verify: Arc<dyn SignatureCustomVerify>,
   },
@@ -46,6 +58,17 @@ pub enum EcdsaVerifyingKey {
 pub enum Ed25519VerifyingKey {
   Raw { bytes: Vec<u8> },
   SpkiDer { der: Vec<u8> },
+  SpkiPem { pem: String },
+}
+
+/// An ML-DSA public key, in the formats WebCrypto exports.
+#[derive(uniffi::Enum, Clone, Debug, PartialEq, Eq)]
+pub enum MlDsaVerifyingKey {
+  /// The public key as FIPS 204 encodes it (WebCrypto `raw-public`).
+  Raw { bytes: Vec<u8> },
+  /// DER `SubjectPublicKeyInfo` (WebCrypto `spki`).
+  SpkiDer { der: Vec<u8> },
+  /// PEM `SubjectPublicKeyInfo` (`-----BEGIN PUBLIC KEY-----`).
   SpkiPem { pem: String },
 }
 
@@ -106,6 +129,21 @@ impl TryFrom<SignatureVerify> for signature::SignatureVerify {
         RsaVerifyingKey::SpkiDer { der } => signature::RsaPssSha256::from_public_key_der(&der)?,
         RsaVerifyingKey::SpkiPem { pem } => signature::RsaPssSha256::from_public_key_pem(&pem)?,
       }),
+      SignatureVerify::MlDsa44 { key } => Self::MlDsa44(match key {
+        MlDsaVerifyingKey::Raw { bytes } => signature::MlDsa44::from_public_key_bytes(&bytes)?,
+        MlDsaVerifyingKey::SpkiDer { der } => signature::MlDsa44::from_public_key_der(&der)?,
+        MlDsaVerifyingKey::SpkiPem { pem } => signature::MlDsa44::from_public_key_pem(&pem)?,
+      }),
+      SignatureVerify::MlDsa65 { key } => Self::MlDsa65(match key {
+        MlDsaVerifyingKey::Raw { bytes } => signature::MlDsa65::from_public_key_bytes(&bytes)?,
+        MlDsaVerifyingKey::SpkiDer { der } => signature::MlDsa65::from_public_key_der(&der)?,
+        MlDsaVerifyingKey::SpkiPem { pem } => signature::MlDsa65::from_public_key_pem(&pem)?,
+      }),
+      SignatureVerify::MlDsa87 { key } => Self::MlDsa87(match key {
+        MlDsaVerifyingKey::Raw { bytes } => signature::MlDsa87::from_public_key_bytes(&bytes)?,
+        MlDsaVerifyingKey::SpkiDer { der } => signature::MlDsa87::from_public_key_der(&der)?,
+        MlDsaVerifyingKey::SpkiPem { pem } => signature::MlDsa87::from_public_key_pem(&pem)?,
+      }),
       SignatureVerify::Custom { verify } => Self::Custom(into_custom_verify(verify)),
     };
     Ok(verify)
@@ -120,6 +158,9 @@ impl std::fmt::Debug for SignatureVerify {
       Self::Ed25519 { .. } => "Ed25519",
       Self::RsaPkcs1V15Sha256 { .. } => "RsaPkcs1V15Sha256",
       Self::RsaPssSha256 { .. } => "RsaPssSha256",
+      Self::MlDsa44 { .. } => "MlDsa44",
+      Self::MlDsa65 { .. } => "MlDsa65",
+      Self::MlDsa87 { .. } => "MlDsa87",
       Self::Custom { .. } => "Custom",
     };
     write!(f, "SignatureVerify::{name}")
