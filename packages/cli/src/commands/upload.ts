@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { Command, Option } from 'clipanion';
+import { isNotNil } from 'es-toolkit';
 import { isBoolean } from 'typanion';
 import { pack } from '../api/pack.js';
 import { remoteUpload } from '../api/upload.js';
@@ -93,6 +94,9 @@ This option can be used when the deploy options is enabled.`,
       await pack({
         srcDir,
         outFile: file,
+        ignores: [config.pack?.ignore].filter(isNotNil),
+        headers: [config.pack?.headers].filter(isNotNil),
+        compression: [config.pack?.compression].filter(isNotNil),
         overwrite,
         write: true,
         cwd: config.root,

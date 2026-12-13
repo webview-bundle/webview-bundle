@@ -20,9 +20,7 @@ import {
   writeBundleIntoBuffer,
 } from '@wvb/node';
 import { MultiBar, Presets, type SingleBar } from 'cli-progress';
-import { chunk, filterAsync } from 'es-toolkit';
-import { isRegExp } from 'es-toolkit/predicate';
-import pm from 'picomatch';
+import { chunk, filterAsync, isNotNil } from 'es-toolkit';
 import { glob } from 'tinyglobby';
 import {
   type ResolvedConfig,
@@ -40,7 +38,7 @@ import {
   checkAndroidNoCompress,
   type IosAddFolderReferenceStatus,
 } from '../mobile.js';
-import { coerceArray } from '../utils/coerce.js';
+import { isPatternMatches } from '../utils/matches.js';
 import { ApiError } from './error.js';
 import { pack } from './pack.js';
 
@@ -376,6 +374,9 @@ async function* loadLocalBundles(
         srcDir,
         outFile,
         overwrite,
+        ignores: [w.config.pack?.ignore].filter(isNotNil),
+        headers: [w.config.pack?.headers].filter(isNotNil),
+        compression: [w.config.pack?.compression].filter(isNotNil),
         // Honor the caller's `write` flag so `--no-write` is a true simulation (pack still builds the
         // bundle in memory, it just doesn't touch disk).
         write: options.write ?? true,
@@ -580,24 +581,12 @@ async function isInMatches(
     return onEmpty;
   }
   for (const match of filteredMatches) {
-    if (typeof match === 'function') {
-      if (await match({ name: bundleName, version })) {
-        return true;
-      }
-    }
-    const predicates = coerceArray(match);
-    for (const predicate of predicates) {
-      if (typeof predicate === 'string') {
-        // picomatch throws on an empty pattern; treat "" as a no-op predicate.
-        if (predicate.length > 0 && pm.isMatch(bundleName, predicate)) {
-          return true;
-        }
-      }
-      if (isRegExp(predicate)) {
-        if (predicate.test(bundleName)) {
-          return true;
-        }
-      }
+    const matched =
+      typeof match === 'function'
+        ? await match({ name: bundleName, version })
+        : isPatternMatches(match, bundleName);
+    if (matched) {
+      return true;
     }
   }
   return false;

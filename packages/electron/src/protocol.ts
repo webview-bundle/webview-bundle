@@ -280,6 +280,9 @@ function makeResponse(resp: HttpResponse): Response {
         controller.enqueue(part);
       }
     },
+    cancel() {
+      return resp.close();
+    },
   });
   return new Response(body, { status, headers });
 }

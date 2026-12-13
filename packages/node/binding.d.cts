@@ -318,6 +318,7 @@ export declare class Cancellation {
 export declare class EntryStream {
   remaining(): Promise<number>
   nextPart(): Promise<Buffer | null>
+  close(): Promise<void>
 }
 
 /**
@@ -384,6 +385,7 @@ export declare class HttpResponse {
   get done(): boolean
   next(): Promise<Buffer | null>
   bytes(): Promise<Buffer>
+  close(): Promise<void>
 }
 
 /**

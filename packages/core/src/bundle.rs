@@ -566,7 +566,19 @@ impl<R: AsyncRead + AsyncSeek + Unpin> EntryStream<R> {
   }
 
   /// Returns the next part of the data, or `None` once it is fully read.
+  ///
+  /// The stream ends at the first error: `None` follows it.
   pub async fn next_part(&mut self) -> crate::Result<Option<Vec<u8>>> {
+    let part = self.read_part().await;
+    if part.is_err() {
+      // A failed read stops partway through a chunk, so reading on would return the bytes after
+      // it in place of the next part.
+      self.pos = self.end;
+    }
+    part
+  }
+
+  async fn read_part(&mut self) -> crate::Result<Option<Vec<u8>>> {
     if self.pos >= self.end {
       return Ok(None);
     }
@@ -1379,6 +1391,40 @@ mod tests {
   }
 
   #[cfg(feature = "async")]
+  #[tokio::test]
+  async fn async_stream_data_ends_at_an_error() {
+    let mut builder = Bundle::builder();
+    builder.insert_entry(
+      "/test.txt",
+      BundleEntry::new(
+        b"012345678901",
+        Compression::No,
+        "text/plain",
+        None,
+        Some(4),
+      ),
+    );
+    let bundle = builder.build().unwrap();
+    let mut data = vec![];
+    BundleWriter::new(Cursor::new(&mut data))
+      .write(&bundle)
+      .unwrap();
+    let second_chunk = bundle.descriptor().header().index_end_offset() as usize + 4 + CHECKSUM_LEN;
+    data[second_chunk] = b'x';
+
+    let mut stream = bundle
+      .descriptor()
+      .async_stream_data(Cursor::new(&data), "/test.txt", None)
+      .unwrap()
+      .unwrap()
+      .set_part_size(4);
+    assert_eq!(stream.next_part().await.unwrap().unwrap(), b"0123");
+    assert!(stream.next_part().await.is_err());
+    // Not the third chunk in the second's place.
+    assert_eq!(stream.next_part().await.unwrap(), None);
+    assert_eq!(stream.remaining(), 0);
+  }
+
   #[tokio::test]
   async fn async_stream_data_detects_corrupted_chunk() {
     let mut builder = Bundle::builder();

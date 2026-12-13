@@ -356,6 +356,8 @@ export class LoadedDescriptor {
 
 export class EntryStream {
   #ptr: Deno.PointerValue;
+  /** The native calls in flight, run one after another; `free()` waits for them. */
+  #pending: Promise<unknown> = Promise.resolve();
 
   constructor(ptr: Deno.PointerValue) {
     this.#ptr = ptr;
@@ -365,22 +367,35 @@ export class EntryStream {
     return requireHandle(this.#ptr, 'EntryStream');
   }
 
-  async remaining(): Promise<number> {
-    return await readJsonAsync(getLib().symbols.wvb_entry_stream_remaining(this.#handle));
+  #enqueue<T>(call: () => Promise<T>): Promise<T> {
+    const result = this.#pending.then(call);
+    this.#pending = result.catch(() => {});
+    return result;
   }
 
-  async nextPart(): Promise<Uint8Array<ArrayBuffer> | null> {
-    const lib = getLib();
-    const ptr = await lib.symbols.wvb_entry_stream_next_part(this.#handle);
-    const { json, body } = readResult(lib, ptr);
-    return JSON.parse(json) === null ? null : body;
+  remaining(): Promise<number> {
+    return this.#enqueue(() =>
+      readJsonAsync(getLib().symbols.wvb_entry_stream_remaining(this.#handle))
+    );
+  }
+
+  nextPart(): Promise<Uint8Array<ArrayBuffer> | null> {
+    return this.#enqueue(async () => {
+      const lib = getLib();
+      const ptr = await lib.symbols.wvb_entry_stream_next_part(this.#handle);
+      const { json, body } = readResult(lib, ptr);
+      return JSON.parse(json) === null ? null : body;
+    });
   }
 
   free(): void {
-    if (this.#ptr !== null) {
-      getLib().symbols.wvb_entry_stream_free(this.#ptr);
-      this.#ptr = null;
+    const ptr = this.#ptr;
+    if (ptr === null) {
+      return;
     }
+    // A call may be running on a worker thread with the handle, so it's freed once that is over.
+    this.#ptr = null;
+    this.#pending = this.#pending.then(() => getLib().symbols.wvb_entry_stream_free(ptr));
   }
 
   [Symbol.dispose](): void {

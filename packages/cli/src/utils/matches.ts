@@ -1,5 +1,6 @@
 import { isRegExp } from 'es-toolkit/predicate';
 import pm from 'picomatch';
+import { coerceArray } from './coerce.js';
 
 export function isPatternMatches(
   patterns: string | RegExp | Array<string | RegExp>,
@@ -8,7 +9,8 @@ export function isPatternMatches(
   const patternsArr = coerceArray(patterns);
   for (const pattern of patternsArr) {
     if (typeof pattern === 'string') {
-      if (pm.isMatch(input, pattern)) {
+      // picomatch throws on an empty pattern.
+      if (pattern.length > 0 && pm.isMatch(input, pattern)) {
         return true;
       }
     }
@@ -21,8 +23,4 @@ export function isPatternMatches(
     }
   }
   return false;
-}
-
-function coerceArray<T>(a: T | T[]): T[] {
-  return Array.isArray(a) ? a : [a];
 }

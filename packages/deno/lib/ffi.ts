@@ -451,11 +451,15 @@ class ResponseStream {
   }
 
   close(): void {
-    if (this.#ptr !== null) {
-      responseStreams.unregister(this);
-      getLib().symbols.wvb_response_stream_free(this.#ptr);
-      this.#ptr = null;
+    const ptr = this.#ptr;
+    if (ptr === null) {
+      return;
     }
+    // No read starts after this, but one may be running on a worker thread with the handle, so
+    // it's freed once that read is over.
+    this.#ptr = null;
+    responseStreams.unregister(this);
+    this.#pending = this.#pending.then(() => getLib().symbols.wvb_response_stream_free(ptr));
   }
 }
 

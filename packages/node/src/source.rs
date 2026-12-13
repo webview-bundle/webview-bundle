@@ -433,6 +433,11 @@ impl EntryStream {
     })
     .await
   }
+
+  #[napi]
+  pub async fn close(&self) {
+    self.inner.lock().await.take();
+  }
 }
 
 #[napi]

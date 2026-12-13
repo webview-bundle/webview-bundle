@@ -183,6 +183,11 @@ impl HttpResponse {
     })
     .await
   }
+
+  #[napi]
+  pub async fn close(&self) {
+    self.rest.lock().await.take();
+  }
 }
 
 pub(crate) fn request(

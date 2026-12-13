@@ -130,10 +130,8 @@ impl<C> Encode<C> for IndexEntry {
       .u32(key::HEADERS)?;
     e.array(self.headers.len() as u64)?;
     for (name, value) in &self.headers {
-      let val = value
-        .to_str()
-        .map_err(|_| minicbor::encode::Error::message("header value must be ascii format"))?;
-      e.array(2)?.str(name.as_str())?.str(val)?;
+      // Values are bytes, not text: HTTP allows bytes above 0x7F (obs-text) in them.
+      e.array(2)?.str(name.as_str())?.bytes(value.as_bytes())?;
     }
     e.u32(key::CHUNK_SIZE)?
       .u32(self.chunk_size)?
@@ -217,7 +215,7 @@ fn decode_headers(d: &mut Decoder<'_>) -> Result<HeaderMap, minicbor::decode::Er
     }
     let name = HeaderName::try_from(d.str()?)
       .map_err(|_| minicbor::decode::Error::message("invalid header name"))?;
-    let value = HeaderValue::from_str(d.str()?)
+    let value = HeaderValue::from_bytes(d.bytes()?)
       .map_err(|_| minicbor::decode::Error::message("invalid header value"))?;
     headers.append(name, value);
   }
@@ -463,7 +461,10 @@ impl<W: AsyncWrite + Unpin> AsyncWriter<Index> for AsyncIndexWriter<W> {
 }
 
 fn read_index(header: &Header) -> (u64, Vec<u8>) {
-  (Header::END_OFFSET, vec![0u8; header.index_size() as usize])
+  (
+    Header::END_OFFSET,
+    vec![0u8; header.index_size() as usize + CHECKSUM_LEN],
+  )
 }
 
 fn read_checksum(header: &Header) -> (u64, [u8; CHECKSUM_LEN]) {
@@ -473,8 +474,14 @@ fn read_checksum(header: &Header) -> (u64, [u8; CHECKSUM_LEN]) {
   )
 }
 
-fn read_total(header: &Header) -> (u64, Vec<u8>) {
-  (Header::END_OFFSET, vec![0u8; header.index_size() as usize])
+fn verify_and_parse(buf: &[u8], options: &IndexReadOptions) -> crate::Result<Index> {
+  let (index, checksum) = buf.split_at(buf.len() - CHECKSUM_LEN);
+  if options.checksum.verify
+    && parse_checksum(checksum) != make_checksum(options.checksum.seed, index)
+  {
+    return Err(crate::Error::InvalidIndexChecksum);
+  }
+  Index::parse(index)
 }
 
 pub struct IndexReader<R: Read + Seek> {
@@ -505,11 +512,12 @@ impl<R: Read + Seek> IndexReader<R> {
     Self { r, header, options }
   }
 
+  /// Reads the index, verifying its checksum (unless the options turn that off) before parsing it.
   pub fn read_index(&mut self) -> crate::Result<Index> {
     let (offset, mut buf) = read_index(&self.header);
     self.r.seek(SeekFrom::Start(offset))?;
     self.r.read_exact(&mut buf)?;
-    Index::parse(&buf)
+    verify_and_parse(&buf, &self.options)
   }
 
   pub fn read_checksum(&mut self) -> crate::Result<u32> {
@@ -519,28 +527,11 @@ impl<R: Read + Seek> IndexReader<R> {
     let checksum = parse_checksum(&buf);
     Ok(checksum)
   }
-
-  fn verify_checksum(&mut self, checksum: u32) -> crate::Result<()> {
-    let (offset, mut buf) = read_total(&self.header);
-    self.r.seek(SeekFrom::Start(offset))?;
-    self.r.read_exact(&mut buf)?;
-
-    let expected_checksum = make_checksum(self.options.checksum.seed, &buf);
-    if checksum != expected_checksum {
-      return Err(crate::Error::InvalidIndexChecksum);
-    }
-    Ok(())
-  }
 }
 
 impl<R: Read + Seek> Reader<Index> for IndexReader<R> {
   fn read(&mut self) -> crate::Result<Index> {
-    let index = self.read_index()?;
-    let checksum = self.read_checksum()?;
-    if self.options.checksum.verify {
-      self.verify_checksum(checksum)?;
-    }
-    Ok(index)
+    self.read_index()
   }
 }
 
@@ -565,7 +556,7 @@ impl<R: AsyncRead + AsyncSeek + Unpin> AsyncIndexReader<R> {
     let (offset, mut buf) = read_index(&self.header);
     self.r.seek(SeekFrom::Start(offset)).await?;
     self.r.read_exact(&mut buf).await?;
-    Index::parse(&buf)
+    verify_and_parse(&buf, &self.options)
   }
 
   pub async fn read_checksum(&mut self) -> crate::Result<u32> {
@@ -575,35 +566,66 @@ impl<R: AsyncRead + AsyncSeek + Unpin> AsyncIndexReader<R> {
     let checksum = parse_checksum(&buf);
     Ok(checksum)
   }
-
-  async fn verify_checksum(&mut self, checksum: u32) -> crate::Result<()> {
-    let (offset, mut buf) = read_total(&self.header);
-    self.r.seek(SeekFrom::Start(offset)).await?;
-    self.r.read_exact(&mut buf).await?;
-
-    let expected_checksum = make_checksum(self.options.checksum.seed, &buf);
-    if checksum != expected_checksum {
-      return Err(crate::Error::InvalidIndexChecksum);
-    }
-    Ok(())
-  }
 }
 
 #[cfg(feature = "async")]
 impl<R: AsyncRead + AsyncSeek + Unpin> AsyncReader<Index> for AsyncIndexReader<R> {
   async fn read(&mut self) -> crate::Result<Index> {
-    let index = self.read_index().await?;
-    let checksum = self.read_checksum().await?;
-    if self.options.checksum.verify {
-      self.verify_checksum(checksum).await?;
-    }
-    Ok(index)
+    self.read_index().await
   }
 }
 
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn verifies_checksum_before_parsing() {
+    let mut index = Index::default();
+    index.insert_entry(
+      "/index.js",
+      IndexEntry::new(0, 0, Compression::No, "text/javascript", 1),
+    );
+    let mut buf = vec![];
+    IndexWriter::new(std::io::Cursor::new(&mut buf))
+      .write(&index)
+      .unwrap();
+    // The entry map now declares 2^64 - 1 entries, which parsing would try to allocate for.
+    buf[0] = 0xbb;
+    let header = Header::new(crate::Version::V1, (buf.len() - CHECKSUM_LEN) as u32);
+    let mut total = vec![];
+    crate::HeaderWriter::new(std::io::Cursor::new(&mut total))
+      .write(&header)
+      .unwrap();
+    total.extend(&buf);
+
+    let err = IndexReader::new(std::io::Cursor::new(&total), header)
+      .read()
+      .unwrap_err();
+    assert!(matches!(err, crate::Error::InvalidIndexChecksum), "{err:?}");
+  }
+
+  #[test]
+  fn header_values_with_non_ascii_bytes_round_trip() {
+    let mut index = Index::default();
+    let mut entry = IndexEntry::new(0, 0, Compression::No, "application/pdf", 1);
+    let disposition =
+      HeaderValue::from_bytes("attachment; filename=\"résumé.pdf\"".as_bytes()).unwrap();
+    entry
+      .headers
+      .insert(http::header::CONTENT_DISPOSITION, disposition.clone());
+    index.insert_entry("/resume.pdf", entry);
+
+    let mut buf = vec![];
+    IndexWriter::new(std::io::Cursor::new(&mut buf))
+      .write(&index)
+      .unwrap();
+    let parsed = Index::parse(&buf[..buf.len() - CHECKSUM_LEN]).unwrap();
+    assert_eq!(
+      parsed.get_entry("/resume.pdf").unwrap().headers()[http::header::CONTENT_DISPOSITION],
+      disposition
+    );
+  }
 
   #[test]
   fn index() {

@@ -283,7 +283,8 @@ impl BundleProtocol {
         };
 
         let adjust_end = |start: u64, end: u64| match self.max_range_length {
-          Some(max) => end.min(start + max - 1),
+          // `max` is at least 1; saturating so a huge one (`u64::MAX` for "no limit") does not wrap.
+          Some(max) => end.min(start.saturating_add(max - 1)),
           None => end,
         };
 
@@ -445,9 +446,8 @@ struct MultipartStream {
   current: Option<crate::EntryStream<tokio::fs::File>>,
 }
 
-#[async_trait]
-impl ResponseStream for MultipartStream {
-  async fn next(&mut self) -> crate::Result<Option<Vec<u8>>> {
+impl MultipartStream {
+  async fn read_next(&mut self) -> crate::Result<Option<Vec<u8>>> {
     if let Some(current) = &mut self.current {
       if let Some(part) = current.next_part().await? {
         return Ok(Some(part));
@@ -469,6 +469,20 @@ impl ResponseStream for MultipartStream {
     }
     self.current = Some(stream);
     Ok(Some(head))
+  }
+}
+
+#[async_trait]
+impl ResponseStream for MultipartStream {
+  /// The body ends at the first error, rather than going on with the ranges after it.
+  async fn next(&mut self) -> crate::Result<Option<Vec<u8>>> {
+    let next = self.read_next().await;
+    if next.is_err() {
+      self.current = None;
+      self.heads.clear();
+      self.tail = None;
+    }
+    next
   }
 
   fn is_done(&self) -> bool {
@@ -1091,6 +1105,23 @@ mod tests {
           "{path} {range}"
         );
       }
+
+      // A limit of `u64::MAX`, as an FFI caller may pass for "no limit", does not overflow.
+      let resp = media_protocol()
+        .set_max_range_length(Some(u64::MAX))
+        .handle(range_request("GET", path, "bytes=1000-"))
+        .await
+        .unwrap();
+      assert_eq!(
+        header_str(&resp, header::CONTENT_RANGE),
+        Some(format!("bytes 1000-{}/{MEDIA_LEN}", MEDIA_LEN - 1).as_str()),
+        "{path}"
+      );
+      assert_eq!(
+        resp.into_body().into_bytes().await.unwrap(),
+        &data[1000..],
+        "{path}"
+      );
 
       // The limit is at least 1 byte.
       let protocol = media_protocol().set_max_range_length(Some(0));
