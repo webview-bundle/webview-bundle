@@ -4,12 +4,7 @@ use tauri::{
   plugin::{Builder, TauriPlugin},
 };
 
-/// Tauri plugin configuration builders.
 pub use config::*;
-/// Error values returned by the Tauri integration.
-pub use wvb::signature::{
-  EcdsaSecp256r1, EcdsaSecp384r1, Ed25519, RsaPkcs1V15Sha256, RsaPssSha256,
-};
 
 #[cfg(target_os = "android")]
 /// Android-specific builtin-bundle support.
@@ -25,6 +20,8 @@ pub use error::{Error, Result};
 pub use state::default_error_response;
 /// Re-export of the Webview Bundle core crate used by this plugin.
 pub use wvb;
+/// Signature verifiers for the updater.
+pub use wvb::signature;
 
 use state::WebviewBundle;
 

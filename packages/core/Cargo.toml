@@ -25,9 +25,11 @@ http-range       = { workspace = true, optional = true }
 httpmock         = { workspace = true, optional = true }
 lz4_flex         = { workspace = true }
 minicbor         = { workspace = true, features = ["std"] }
+ml-dsa           = { workspace = true, features = ["alloc", "pkcs8"], optional = true }
 p256             = { workspace = true, optional = true }
 p384             = { workspace = true, optional = true }
 percent-encoding = { workspace = true, optional = true }
+pkcs8            = { workspace = true, features = ["pem"], optional = true }
 reqwest          = { workspace = true, default-features = false, optional = true }
 rsa              = { workspace = true, optional = true }
 rustls           = { workspace = true, default-features = false, optional = true }
@@ -95,6 +97,7 @@ runtime = [
   "signature-ecdsa-secp256r1",
   "signature-ecdsa-secp384r1",
   "signature-ed25519",
+  "signature-ml-dsa",
   "tracing",
 ]
 serde = ["_serde"]
@@ -102,6 +105,7 @@ signature = ["integrity"]
 signature-ecdsa-secp256r1 = ["dep:p256"]
 signature-ecdsa-secp384r1 = ["dep:p384"]
 signature-ed25519 = ["dep:ed25519-dalek", "ed25519-dalek/pem"]
+signature-ml-dsa = ["dep:ml-dsa", "dep:pkcs8"]
 signature-rsa-pkcs1-v1_5-sha256 = ["dep:rsa", "rsa/sha2"]
 signature-rsa-pss-sha256 = ["dep:rsa", "rsa/sha2", "rsa/getrandom"]
 source = ["dep:dashmap", "async", "_serde", "dep:semver", "tokio/macros"]

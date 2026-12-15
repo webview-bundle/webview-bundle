@@ -11,9 +11,11 @@ export type {
   ResolvedSignatureConfig,
   SignatureAlgorithm,
   SignatureConfig,
+  SignatureMlDsaSigningKeyConfig,
   SignatureSignConfig,
   SignatureSigner,
   SignatureSignFn,
+  SignatureSignFnResult,
   SignatureSigningKeyConfig,
   SigningKeyFormat,
 } from './signature.js';
