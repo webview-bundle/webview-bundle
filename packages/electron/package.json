@@ -60,7 +60,7 @@
     "playwright-core": "1.61.1",
     "tsdown": "catalog:",
     "typescript": "catalog:",
-    "vite": "^8.1.6",
+    "vite": "^8.1.7",
     "vitest": "catalog:"
   }
 }
