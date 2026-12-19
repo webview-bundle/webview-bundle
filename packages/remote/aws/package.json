@@ -1,6 +1,6 @@
 {
   "name": "@wvb/remote-aws",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Webview Bundle remote configuration for AWS",
   "homepage": "https://github.com/webview-bundle/webview-bundle",
   "bugs": {

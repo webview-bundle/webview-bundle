@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.4.0
+
+This release includes packages: [`@wvb/bridge`](https://www.npmjs.com/package/@wvb/bridge/v/0.4.0)
+
+Changes
+
+- chore(deps): bump the npm_and_yarn group across 2 directories with 15 updates (#308) (60c5340)
+- chore(deps): upgrade vitest to v5 (#286) (dd66b7e)
+
 ## bridge v0.3.0
 
 This release includes packages: [`@wvb/bridge`](https://www.npmjs.com/package/@wvb/bridge/v/0.3.0)

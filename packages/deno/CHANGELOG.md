@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.4.0
+
+This release includes packages: [`@wvb/deno`](https://jsr.io/@wvb/deno@0.4.0)
+
+Changes
+
+- feat: support signature algorithm `ml-dsa-*` (PQC) (#333) (640e15a)
+- feat!: compression mode, respond http body with streaming (#327) (2b9b2ce)
+- ci: release with prp instead of xtask (#297) (db00919)
+- ci: track native binary size against the latest release (#298) (68fb196)
+- update dependencies: wvb@0.4.0
+
 ## deno v0.3.0
 
 This release includes packages: [`@wvb/deno`](https://jsr.io/@wvb/deno@0.3.0)

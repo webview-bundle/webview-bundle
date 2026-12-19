@@ -1,0 +1,74 @@
+[packages."packages/bridge"]
+prev_version = "0.3.0"
+next_version = "0.4.0"
+bump_rule = { type = "exact" }
+
+[packages."packages/cli"]
+prev_version = "0.3.0"
+next_version = "0.4.0"
+bump_rule = { type = "minor" }
+
+[packages."packages/config"]
+prev_version = "0.3.0"
+next_version = "0.4.0"
+bump_rule = { type = "minor" }
+
+[packages."packages/core"]
+prev_version = "0.3.0"
+next_version = "0.4.0"
+bump_rule = { type = "minor" }
+
+[packages."packages/deno"]
+prev_version = "0.3.0"
+next_version = "0.4.0"
+bump_rule = { type = "minor" }
+
+[packages."packages/electron"]
+prev_version = "0.3.1"
+next_version = "0.4.0"
+bump_rule = { type = "minor" }
+
+[packages."packages/electron-builder"]
+prev_version = "0.3.0"
+next_version = "0.4.0"
+bump_rule = { type = "exact" }
+
+[packages."packages/electron-forge"]
+prev_version = "0.3.0"
+next_version = "0.4.0"
+bump_rule = { type = "exact" }
+
+[packages."packages/ffi"]
+prev_version = "0.3.0"
+next_version = "0.4.0"
+bump_rule = { type = "minor" }
+
+[packages."packages/node"]
+prev_version = "0.3.1"
+next_version = "0.4.0"
+bump_rule = { type = "minor" }
+
+[packages."packages/remote/aws"]
+prev_version = "0.3.0"
+next_version = "0.4.0"
+bump_rule = { type = "minor" }
+
+[packages."packages/remote/base"]
+prev_version = "0.3.0"
+next_version = "0.4.0"
+bump_rule = { type = "minor" }
+
+[packages."packages/remote/cloudflare"]
+prev_version = "0.3.0"
+next_version = "0.4.0"
+bump_rule = { type = "exact" }
+
+[packages."packages/remote/local"]
+prev_version = "0.3.0"
+next_version = "0.4.0"
+bump_rule = { type = "exact" }
+
+[packages."packages/tauri"]
+prev_version = "0.3.0"
+next_version = "0.4.0"
+bump_rule = { type = "minor" }

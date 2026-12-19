@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.4.0
+
+Changes
+
+- chore(deps): bump the npm_and_yarn group across 1 directory with 4 updates (#329) (a3f1e7f)
+- feat: support signature algorithm `ml-dsa-*` (PQC) (#333) (640e15a)
+- feat!: compression mode, respond http body with streaming (#327) (2b9b2ce)
+- chore(deps): bump pacote from 21.3.1 to 21.5.3 in the npm_and_yarn group across 1 directory (#311) (1476ba5)
+- chore(deps): bump the npm_and_yarn group across 2 directories with 15 updates (#308) (60c5340)
+- ci(ffi): pin appium drivers to versions compatible with appium 3 (#301) (0d8fc94)
+- chore(deps): upgrade vitest to v5 (#286) (dd66b7e)
+- update dependencies: wvb@0.4.0
+
 ## ffi v0.3.0
 
 This release includes packages: 
