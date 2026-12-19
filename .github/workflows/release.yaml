@@ -186,7 +186,7 @@ jobs:
             x86_64-apple-ios \
             x86_64-apple-darwin
       - name: Install tuist
-        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # 5.5.0
+        uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # 5.6.1
         with:
           install_args: "tuist"
       - name: Build ffi apple
@@ -232,7 +232,7 @@ jobs:
           targets: ${{ matrix.settings.target }}
           cache-key: deno-${{ matrix.settings.target }}-${{ matrix.settings.host }}
       - name: Setup Deno
-        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # 5.5.0
+        uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # 5.6.1
         with:
           install_args: "deno"
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # 2.2.1
@@ -289,7 +289,7 @@ jobs:
       - name: Setup Rust
         uses: ./.github/actions/rust-setup
       - name: Setup Deno
-        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # 5.5.0
+        uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # 5.6.1
         with:
           install_args: "deno"
       - name: Download node artifacts
@@ -339,7 +339,7 @@ jobs:
       - name: Setup Rust
         uses: ./.github/actions/rust-setup
       - name: Setup Deno
-        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # 5.5.0
+        uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # 5.6.1
         with:
           install_args: "deno"
       - name: Download node artifacts
