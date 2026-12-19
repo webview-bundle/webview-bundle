@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.4.0
+
+This release includes packages: [`wvb`](https://crates.io/crates/wvb/0.4.0)
+
+Changes
+
+- feat: support signature algorithm `ml-dsa-*` (PQC) (#333) (640e15a)
+- feat!: compression mode, respond http body with streaming (#327) (2b9b2ce)
+
 ## core v0.3.0
 
 This release includes packages: [`wvb`](https://crates.io/crates/wvb/0.3.0)

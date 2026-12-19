@@ -1,5 +1,217 @@
 # Changelog
 
+## bridge v0.4.0
+
+This release includes packages: [`@wvb/bridge`](https://www.npmjs.com/package/@wvb/bridge/v/0.4.0)
+
+Changes
+
+- chore(deps): bump the npm_and_yarn group across 2 directories with 15 updates (#308) (60c5340)
+- chore(deps): upgrade vitest to v5 (#286) (dd66b7e)
+
+## core v0.4.0
+
+This release includes packages: [`wvb`](https://crates.io/crates/wvb/0.4.0)
+
+Changes
+
+- feat: support signature algorithm `ml-dsa-*` (PQC) (#333) (640e15a)
+- feat!: compression mode, respond http body with streaming (#327) (2b9b2ce)
+
+## node v0.4.0
+
+This release includes packages: [`@wvb/node`](https://www.npmjs.com/package/@wvb/node/v/0.4.0), [`@wvb/node-android-arm-eabi`](https://www.npmjs.com/package/@wvb/node-android-arm-eabi/v/0.4.0), [`@wvb/node-android-arm64`](https://www.npmjs.com/package/@wvb/node-android-arm64/v/0.4.0), [`@wvb/node-darwin-arm64`](https://www.npmjs.com/package/@wvb/node-darwin-arm64/v/0.4.0), [`@wvb/node-darwin-x64`](https://www.npmjs.com/package/@wvb/node-darwin-x64/v/0.4.0), [`@wvb/node-linux-arm-gnueabihf`](https://www.npmjs.com/package/@wvb/node-linux-arm-gnueabihf/v/0.4.0), [`@wvb/node-linux-arm64-gnu`](https://www.npmjs.com/package/@wvb/node-linux-arm64-gnu/v/0.4.0), [`@wvb/node-linux-arm64-musl`](https://www.npmjs.com/package/@wvb/node-linux-arm64-musl/v/0.4.0), [`@wvb/node-linux-x64-gnu`](https://www.npmjs.com/package/@wvb/node-linux-x64-gnu/v/0.4.0), [`@wvb/node-linux-x64-musl`](https://www.npmjs.com/package/@wvb/node-linux-x64-musl/v/0.4.0), [`@wvb/node-win32-arm64-msvc`](https://www.npmjs.com/package/@wvb/node-win32-arm64-msvc/v/0.4.0), [`@wvb/node-win32-ia32-msvc`](https://www.npmjs.com/package/@wvb/node-win32-ia32-msvc/v/0.4.0), [`@wvb/node-win32-x64-msvc`](https://www.npmjs.com/package/@wvb/node-win32-x64-msvc/v/0.4.0)
+
+Changes
+
+- feat: support signature algorithm `ml-dsa-*` (PQC) (#333) (640e15a)
+- feat!: compression mode, respond http body with streaming (#327) (2b9b2ce)
+- chore: update workspace protocol (#310) (80360de)
+- chore(deps): bump the npm_and_yarn group across 2 directories with 15 updates (#308) (60c5340)
+- update dependencies: wvb@0.4.0
+
+## config v0.4.0
+
+This release includes packages: [`@wvb/config`](https://www.npmjs.com/package/@wvb/config/v/0.4.0)
+
+Changes
+
+- feat: support signature algorithm `ml-dsa-*` (PQC) (#333) (640e15a)
+- feat!: compression mode, respond http body with streaming (#327) (2b9b2ce)
+- chore(deps): bump the npm_and_yarn group across 2 directories with 15 updates (#308) (60c5340)
+- chore(deps): upgrade vitest to v5 (#286) (dd66b7e)
+- update dependencies: wvb-node@0.4.0
+- update dependencies: @wvb/node@0.4.0
+- update dependencies: @wvb/node-android-arm-eabi@0.4.0
+- update dependencies: @wvb/node-android-arm64@0.4.0
+- update dependencies: @wvb/node-darwin-arm64@0.4.0
+- update dependencies: @wvb/node-darwin-x64@0.4.0
+- update dependencies: @wvb/node-linux-arm-gnueabihf@0.4.0
+- update dependencies: @wvb/node-linux-arm64-gnu@0.4.0
+- update dependencies: @wvb/node-linux-arm64-musl@0.4.0
+- update dependencies: @wvb/node-linux-x64-gnu@0.4.0
+- update dependencies: @wvb/node-linux-x64-musl@0.4.0
+- update dependencies: @wvb/node-win32-arm64-msvc@0.4.0
+- update dependencies: @wvb/node-win32-ia32-msvc@0.4.0
+- update dependencies: @wvb/node-win32-x64-msvc@0.4.0
+
+## base v0.4.0
+
+This release includes packages: [`@wvb/remote-base`](https://www.npmjs.com/package/@wvb/remote-base/v/0.4.0)
+
+Changes
+
+- feat: support signature algorithm `ml-dsa-*` (PQC) (#333) (640e15a)
+- chore(deps): bump the npm_and_yarn group across 2 directories with 15 updates (#308) (60c5340)
+- chore(deps): upgrade vitest to v5 (#286) (dd66b7e)
+- update dependencies: @wvb/config@0.4.0
+
+## local v0.4.0
+
+This release includes packages: [`@wvb/remote-local`](https://www.npmjs.com/package/@wvb/remote-local/v/0.4.0)
+
+Changes
+
+- chore(deps): bump pacote from 21.3.1 to 21.5.3 in the npm_and_yarn group across 1 directory (#311) (1476ba5)
+- chore(deps): bump the npm_and_yarn group across 2 directories with 15 updates (#308) (60c5340)
+- chore(deps): upgrade vitest to v5 (#286) (dd66b7e)
+- chore(deps): upgrade biome to 2.5.15 (#284) (63c6a94)
+- update dependencies: @wvb/config@0.4.0
+- update dependencies: @wvb/remote-base@0.4.0
+
+## cli v0.4.0
+
+This release includes packages: [`@wvb/cli`](https://www.npmjs.com/package/@wvb/cli/v/0.4.0)
+
+Changes
+
+- feat!: compression mode, respond http body with streaming (#327) (2b9b2ce)
+- chore(deps): bump the npm_and_yarn group across 2 directories with 15 updates (#308) (60c5340)
+- chore(deps): upgrade vitest to v5 (#286) (dd66b7e)
+- update dependencies: @wvb/config@0.4.0
+- update dependencies: wvb-node@0.4.0
+- update dependencies: @wvb/node@0.4.0
+- update dependencies: @wvb/node-android-arm-eabi@0.4.0
+- update dependencies: @wvb/node-android-arm64@0.4.0
+- update dependencies: @wvb/node-darwin-arm64@0.4.0
+- update dependencies: @wvb/node-darwin-x64@0.4.0
+- update dependencies: @wvb/node-linux-arm-gnueabihf@0.4.0
+- update dependencies: @wvb/node-linux-arm64-gnu@0.4.0
+- update dependencies: @wvb/node-linux-arm64-musl@0.4.0
+- update dependencies: @wvb/node-linux-x64-gnu@0.4.0
+- update dependencies: @wvb/node-linux-x64-musl@0.4.0
+- update dependencies: @wvb/node-win32-arm64-msvc@0.4.0
+- update dependencies: @wvb/node-win32-ia32-msvc@0.4.0
+- update dependencies: @wvb/node-win32-x64-msvc@0.4.0
+- update dependencies: @wvb/remote-local@0.4.0
+
+## deno v0.4.0
+
+This release includes packages: [`@wvb/deno`](https://jsr.io/@wvb/deno@0.4.0)
+
+Changes
+
+- feat: support signature algorithm `ml-dsa-*` (PQC) (#333) (640e15a)
+- feat!: compression mode, respond http body with streaming (#327) (2b9b2ce)
+- ci: release with prp instead of xtask (#297) (db00919)
+- ci: track native binary size against the latest release (#298) (68fb196)
+- update dependencies: wvb@0.4.0
+
+## electron v0.4.0
+
+This release includes packages: [`@wvb/electron`](https://www.npmjs.com/package/@wvb/electron/v/0.4.0)
+
+Changes
+
+- feat!: compression mode, respond http body with streaming (#327) (2b9b2ce)
+- chore(deps): bump the npm_and_yarn group across 2 directories with 15 updates (#308) (60c5340)
+- update dependencies: wvb-node@0.4.0
+- update dependencies: @wvb/node@0.4.0
+- update dependencies: @wvb/node-android-arm-eabi@0.4.0
+- update dependencies: @wvb/node-android-arm64@0.4.0
+- update dependencies: @wvb/node-darwin-arm64@0.4.0
+- update dependencies: @wvb/node-darwin-x64@0.4.0
+- update dependencies: @wvb/node-linux-arm-gnueabihf@0.4.0
+- update dependencies: @wvb/node-linux-arm64-gnu@0.4.0
+- update dependencies: @wvb/node-linux-arm64-musl@0.4.0
+- update dependencies: @wvb/node-linux-x64-gnu@0.4.0
+- update dependencies: @wvb/node-linux-x64-musl@0.4.0
+- update dependencies: @wvb/node-win32-arm64-msvc@0.4.0
+- update dependencies: @wvb/node-win32-ia32-msvc@0.4.0
+- update dependencies: @wvb/node-win32-x64-msvc@0.4.0
+
+## electron-builder v0.4.0
+
+This release includes packages: [`@wvb/electron-builder`](https://www.npmjs.com/package/@wvb/electron-builder/v/0.4.0)
+
+Changes
+
+- chore: update workspace protocol (#310) (80360de)
+- update dependencies: @wvb/cli@0.4.0
+- update dependencies: @wvb/config@0.4.0
+
+## electron-forge v0.4.0
+
+This release includes packages: [`@wvb/electron-forge`](https://www.npmjs.com/package/@wvb/electron-forge/v/0.4.0)
+
+Changes
+
+- chore: update workspace protocol (#310) (80360de)
+- update dependencies: @wvb/cli@0.4.0
+- update dependencies: @wvb/config@0.4.0
+
+## ffi v0.4.0
+
+Changes
+
+- chore(deps): bump the npm_and_yarn group across 1 directory with 4 updates (#329) (a3f1e7f)
+- feat: support signature algorithm `ml-dsa-*` (PQC) (#333) (640e15a)
+- feat!: compression mode, respond http body with streaming (#327) (2b9b2ce)
+- chore(deps): bump pacote from 21.3.1 to 21.5.3 in the npm_and_yarn group across 1 directory (#311) (1476ba5)
+- chore(deps): bump the npm_and_yarn group across 2 directories with 15 updates (#308) (60c5340)
+- ci(ffi): pin appium drivers to versions compatible with appium 3 (#301) (0d8fc94)
+- chore(deps): upgrade vitest to v5 (#286) (dd66b7e)
+- update dependencies: wvb@0.4.0
+
+## aws v0.4.0
+
+This release includes packages: [`@wvb/remote-aws`](https://www.npmjs.com/package/@wvb/remote-aws/v/0.4.0)
+
+Changes
+
+- feat: support signature algorithm `ml-dsa-*` (PQC) (#333) (640e15a)
+- chore(deps): bump the npm_and_yarn group across 2 directories with 15 updates (#308) (60c5340)
+- chore(deps): upgrade vitest to v5 (#286) (dd66b7e)
+- update dependencies: @wvb/config@0.4.0
+- update dependencies: @wvb/remote-base@0.4.0
+
+## cloudflare v0.4.0
+
+This release includes packages: [`@wvb/remote-cloudflare`](https://www.npmjs.com/package/@wvb/remote-cloudflare/v/0.4.0)
+
+Changes
+
+- chore(deps): bump the npm_and_yarn group across 2 directories with 15 updates (#308) (60c5340)
+- chore(deps): upgrade vitest to v5 (#286) (dd66b7e)
+- update dependencies: @wvb/config@0.4.0
+- update dependencies: @wvb/remote-aws@0.4.0
+- update dependencies: @wvb/remote-base@0.4.0
+
+## tauri v0.4.0
+
+This release includes packages: [`wvb-tauri`](https://crates.io/crates/wvb-tauri/0.4.0)
+
+Changes
+
+- feat: support signature algorithm `ml-dsa-*` (PQC) (#333) (640e15a)
+- feat!: compression mode, respond http body with streaming (#327) (2b9b2ce)
+- fix: pin 2.1.0 version (#324) (c0a11d3)
+- chore(deps): bump the npm_and_yarn group across 2 directories with 15 updates (#308) (60c5340)
+- chore: update `@wvb-playground/webview-hacker-news` 0.2.0 (#289) (6573598)
+- chore(deps): upgrade vitest to v5 (#286) (dd66b7e)
+- chore: spsed up ci with cache controls (#275) (12f2133)
+- update dependencies: wvb@0.4.0
+
 ## create-webview-bundle v0.2.0
 
 This release includes packages: [`create-webview-bundle`](https://www.npmjs.com/package/create-webview-bundle/v/0.2.0)

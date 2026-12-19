@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.4.0
+
+This release includes packages: [`wvb-tauri`](https://crates.io/crates/wvb-tauri/0.4.0)
+
+Changes
+
+- feat: support signature algorithm `ml-dsa-*` (PQC) (#333) (640e15a)
+- feat!: compression mode, respond http body with streaming (#327) (2b9b2ce)
+- fix: pin 2.1.0 version (#324) (c0a11d3)
+- chore(deps): bump the npm_and_yarn group across 2 directories with 15 updates (#308) (60c5340)
+- chore: update `@wvb-playground/webview-hacker-news` 0.2.0 (#289) (6573598)
+- chore(deps): upgrade vitest to v5 (#286) (dd66b7e)
+- chore: spsed up ci with cache controls (#275) (12f2133)
+- update dependencies: wvb@0.4.0
+
 ## tauri v0.3.0
 
 This release includes packages: [`wvb-tauri`](https://crates.io/crates/wvb-tauri/0.3.0)
