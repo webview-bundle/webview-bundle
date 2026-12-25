@@ -259,6 +259,41 @@ jobs:
           cache-key: clippy
       - name: Run clippy
         run: cargo clippy
+  msrv:
+    name: msrv (${{ matrix.crate.name }})
+    runs-on: ubuntu-latest
+    if: "!contains(github.event.head_commit.message, '[skip ci]')"
+    strategy:
+      fail-fast: false
+      matrix:
+        crate:
+          - name: wvb
+            path: packages/core
+          - name: wvb-ffi
+            path: packages/ffi
+          - name: wvb-tauri
+            path: packages/tauri
+    steps:
+      - name: Git checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # 7.0.1
+      - name: Read MSRV
+        id: msrv
+        # RUSTUP_TOOLCHAIN takes precedence over rust-toolchain.toml.
+        run: |
+          version=$(sed -nE 's/^rust-version *= *"(.*)"/\1/p' ${{ matrix.crate.path }}/Cargo.toml)
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "RUSTUP_TOOLCHAIN=$version" >> "$GITHUB_ENV"
+      - name: Setup tauri for linux
+        if: ${{ matrix.crate.name == 'wvb-tauri' }}
+        uses: ./.github/actions/tauri-linux-setup
+      - name: Setup Rust
+        uses: ./.github/actions/rust-setup
+        with:
+          toolchain: ${{ steps.msrv.outputs.version }}
+          cache-key: msrv-${{ matrix.crate.name }}
+      - name: Run cargo check
+        run: cargo check -p ${{ matrix.crate.name }} --all-features --locked
   test-rust:
     if: "!contains(github.event.head_commit.message, '[skip ci]')"
     strategy:
