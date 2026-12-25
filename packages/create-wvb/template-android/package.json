@@ -10,6 +10,6 @@
   },
   "devDependencies": {
     "@wvb/cli": "0.3.0",
-    "es-toolkit": "^1.51.0"
+    "es-toolkit": "^1.53.1"
   }
 }
