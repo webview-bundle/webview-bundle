@@ -28,7 +28,7 @@ export interface Update {
   /** The bundles this update offers. */
   bundles: BundleUpdate[];
   /** Arbitrary string-valued metadata for this update. */
-  metadata: Record<string, string>;
+  metadata?: Record<string, string>;
 }
 
 /** The signature the server sent for an update, parsed from the `wvb-signature` header. */
