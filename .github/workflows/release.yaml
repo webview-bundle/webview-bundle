@@ -106,7 +106,7 @@ jobs:
         with:
           version: 0.14.1
       - name: Install cargo-zigbuild
-        uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # 2.91.2
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # 2.91.7
         if: ${{ contains(matrix.settings.target, 'musl') }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -240,7 +240,7 @@ jobs:
         with:
           version: 0.14.1
       - name: Install cargo-zigbuild
-        uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # 2.91.2
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # 2.91.7
         if: ${{ matrix.settings.zigbuild }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
