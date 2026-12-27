@@ -2,12 +2,10 @@
 
 UniFFI bindings for `wvb`, projected into Kotlin (Android) and Swift (Apple).
 
-The SDK for the android and ios are separated from this repository.
+The SDKs in [`packages/android`](../android) and [`packages/ios`](../ios) use the build output in
+`dist/` in place, so rebuild it after changing the Rust code:
 
-- [webview-bundle-android](https://github.com/webview-bundle/webview-bundle-android)
-- [webview-bundle-ios](https://github.com/webview-bundle/webview-bundle-ios)
-
-See the documentation:
-
-- Android : https://wvb.dev/docs/guide/android
-- iOS : https://wvb.dev/docs/guide/ios
+```sh
+yarn workspace wvb-ffi run build-android
+yarn workspace wvb-ffi run build-apple
+```

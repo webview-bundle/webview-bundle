@@ -3,7 +3,7 @@ import path from 'node:path';
 import { Command } from 'clipanion';
 import { glob } from 'tinyglobby';
 import { LIB_NAME, PKG_NAME } from '../cargo.ts';
-import { PKG_DIR, ROOT_DIR } from '../consts.ts';
+import { DIST_DIR, PKG_DIR, ROOT_DIR } from '../consts.ts';
 import { getProfileTargetDir, type Profile, ProfileOption } from '../profile.ts';
 import { runCommand } from '../run.ts';
 import {
@@ -27,7 +27,7 @@ export class BuildAppleCommand extends Command {
       .nonempty()
       .parse(this.targets ?? AppleTargetSchema.options);
 
-    const appleDir = path.join(PKG_DIR, 'apple');
+    const appleDir = path.join(DIST_DIR, 'apple');
 
     const headersDir = path.join(appleDir, 'headers');
     const swiftDir = path.join(appleDir, 'src');
@@ -69,7 +69,7 @@ export class BuildAppleCommand extends Command {
     await this.moveFiles(['*.swift', '!Package.swift'], tmpDir, swiftDir);
     await fs.rm(tmpDir, { recursive: true, force: true });
 
-    const xcframeworkPath = path.join(appleDir, `WebViewBundleFFI.xcframework`);
+    const xcframeworkPath = path.join(appleDir, `WebviewBundleFFI.xcframework`);
     await this.createXCFramework(libPaths, headersDir, xcframeworkPath);
     console.log(`xcframework: ${path.relative(ROOT_DIR, xcframeworkPath)}`);
 
@@ -192,8 +192,8 @@ export class BuildAppleCommand extends Command {
     await fs.rm(appleZip, { force: true });
     await zip(appleZip, appleDir, ['lipo/**/*', 'src/**/*']);
 
-    const xcframeworkZip = path.join(outputDir, 'WebViewBundleFFI.xcframework.zip');
+    const xcframeworkZip = path.join(outputDir, 'WebviewBundleFFI.xcframework.zip');
     await fs.rm(xcframeworkZip, { force: true });
-    await zip(xcframeworkZip, appleDir, ['WebViewBundleFFI.xcframework/**/*']);
+    await zip(xcframeworkZip, appleDir, ['WebviewBundleFFI.xcframework/**/*']);
   }
 }

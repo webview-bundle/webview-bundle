@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { Command } from 'clipanion';
 import { LIB_NAME, PKG_NAME } from '../cargo.ts';
-import { PKG_DIR, ROOT_DIR } from '../consts.ts';
+import { DIST_DIR, PKG_DIR, ROOT_DIR } from '../consts.ts';
 import { getProfileTargetDir, type Profile, ProfileOption } from '../profile.ts';
 import { runCommand } from '../run.ts';
 import { type AndroidTarget, AndroidTargetOption, AndroidTargetSchema } from '../target.ts';
@@ -20,12 +20,12 @@ export class BuildAndroidCommand extends Command {
       .nonempty()
       .parse(this.targets ?? AndroidTargetSchema.options);
 
-    const androidDir = path.join(PKG_DIR, 'android');
+    const androidDir = path.join(DIST_DIR, 'android');
 
-    const jniDir = path.join(androidDir, 'lib', 'src', 'main', 'jniLibs');
+    const jniDir = path.join(androidDir, 'jniLibs');
     const zipPath = path.join(PKG_DIR, '.output', 'android.zip');
 
-    await fs.rm(jniDir, { force: true, recursive: true });
+    await fs.rm(androidDir, { force: true, recursive: true });
 
     let libPath: string;
 
@@ -33,7 +33,7 @@ export class BuildAndroidCommand extends Command {
       libPath = await this.buildJniLibs(target, this.profile, jniDir);
     }
 
-    const kotlinDir = path.join(androidDir, 'lib', 'src', 'main', 'kotlin');
+    const kotlinDir = path.join(androidDir, 'kotlin');
     await fs.mkdir(kotlinDir, { recursive: true });
     await generateUniffiBindings('kotlin', libPath!, kotlinDir);
     await fs.rename(
@@ -70,6 +70,6 @@ export class BuildAndroidCommand extends Command {
     await fs.rm(zipPath, { force: true });
     await fs.mkdir(path.dirname(zipPath), { recursive: true });
 
-    await zip(zipPath, androidDir, ['lib/src/main/jniLibs/**', 'lib/src/main/kotlin/**/*']);
+    await zip(zipPath, androidDir, ['jniLibs/**/*', 'kotlin/**/*']);
   }
 }
