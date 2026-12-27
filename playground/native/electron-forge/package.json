@@ -23,7 +23,7 @@
     "@wvb/electron-forge": "workspace:^",
     "electron": "^42.11.16",
     "typescript": "catalog:",
-    "vite": "^8.1.6"
+    "vite": "^8.1.7"
   },
   "version": "1.0.0",
   "description": "Webview Bundle Electron forge playground",
