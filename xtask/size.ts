@@ -107,7 +107,7 @@ export const SIZE_TARGETS: readonly SizeTarget[] = [
   {
     name: 'ffi',
     dir: 'packages/ffi/.output',
-    patterns: ['apple.zip', 'WebViewBundleFFI.xcframework.zip', 'android.zip'],
+    patterns: ['apple.zip', 'WebviewBundleFFI.xcframework.zip', 'android.zip'],
   },
   {
     name: 'deno',

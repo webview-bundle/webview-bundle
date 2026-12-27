@@ -252,7 +252,7 @@ pub struct RemoteOptions {
   pub on_download: Option<Arc<dyn RemoteOnDownload>>,
 }
 
-/// HTTP client for a WebViewBundle remote server.
+/// HTTP client for a WebviewBundle remote server.
 #[derive(uniffi::Object)]
 pub struct Remote {
   pub(crate) inner: Arc<remote::Remote>,
