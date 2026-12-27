@@ -1,6 +1,7 @@
 export type { BundleVersionData } from './bundles.js';
 export {
   BundleVersionDataSchema,
+  getBundleETag,
   getBundleFileSize,
   readBundleStream,
   readBundleVersionData,

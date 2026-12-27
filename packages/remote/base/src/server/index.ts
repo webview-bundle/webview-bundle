@@ -13,3 +13,5 @@ export type {
 } from './exception.js';
 export { Exception } from './exception.js';
 export { buildServer } from './factory.js';
+export type { ByteRange } from './range.js';
+export { resolveByteRange } from './range.js';

@@ -1,11 +1,15 @@
 import type { AddressInfo } from 'node:net';
 import { Readable } from 'node:stream';
 import { type ServerType, serve } from '@hono/node-server';
-import type { Config } from '@wvb/remote-base/server';
-import { buildServer } from '@wvb/remote-base/server';
+import { buildServer, type Config, resolveByteRange } from '@wvb/remote-base/server';
 import type { Hono } from 'hono';
 import { stream } from 'hono/streaming';
-import { getBundleFileSize, readBundleStream, readCurrentUpdate } from '../api/index.js';
+import {
+  getBundleETag,
+  getBundleFileSize,
+  readBundleStream,
+  readCurrentUpdate,
+} from '../api/index.js';
 import { getDefaultBaseDir } from '../base-dir.js';
 
 interface Env {
@@ -43,17 +47,48 @@ export function webviewBundleServer(config: WebviewBundleServerConfig = {}): Web
     },
     download: async ({ context, bundleName, version }) => {
       const size = await getBundleFileSize({ baseDir, bundle: bundleName, version });
+      const etag = await getBundleETag({ baseDir, bundle: bundleName, version });
 
-      if (size != null) {
+      const isHead = context.req.method.toUpperCase() === 'HEAD';
+      const range =
+        size != null && etag != null && !isHead
+          ? resolveByteRange({
+              headers: context.req.raw.headers,
+              etag,
+              size,
+            })
+          : null;
+
+      if (range === 'unsatisfiable') {
+        context.header('content-range', `bytes */${size}`);
+        return context.body(null, 416);
+      }
+
+      if (range != null) {
+        context.status(206);
+        context.header('content-range', `bytes ${range.start}-${range.end}/${size}`);
+        context.header('content-length', String(range.end - range.start + 1));
+      } else if (size != null) {
         context.header('content-length', String(size));
       }
+
+      if (etag != null) {
+        context.header('etag', etag);
+        context.header('accept-ranges', 'bytes');
+      }
+
       context.header('content-type', 'application/webview-bundle');
 
-      if (context.req.method.toUpperCase() === 'HEAD') {
+      if (isHead) {
         return context.body(null);
       }
 
-      const bundleStream = await readBundleStream({ baseDir, bundle: bundleName, version });
+      const bundleStream = await readBundleStream({
+        baseDir,
+        bundle: bundleName,
+        version,
+        range: range ?? undefined,
+      });
       if (bundleStream == null) {
         return context.body(null, 404);
       }
