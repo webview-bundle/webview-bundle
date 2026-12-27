@@ -23,7 +23,7 @@
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "typescript": "catalog:",
-    "vite": "^8.1.6"
+    "vite": "^8.1.7"
   },
   "dependencies": {
     "@wvb/bridge": "workspace:^"
