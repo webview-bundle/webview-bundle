@@ -39,18 +39,19 @@ describe('resolveByteRange', () => {
   });
 
   it('requires a matching strong etag when if-range is given', () => {
-    const headers = new Headers({
-      range: 'bytes=4-',
-      'if-range': '"foo"',
-      etag: '"foo"',
-    });
-    expect(resolveByteRange({ headers, size: 10 })).toEqual({ start: 4, end: 9 });
-
-    headers.set('if-range', '"bar"');
-    expect(resolveByteRange({ headers, size: 10 })).toEqual(null);
+    const headers = new Headers({ range: 'bytes=4-', 'if-range': '"foo"' });
+    expect(resolveByteRange({ headers, etag: '"foo"', size: 10 })).toEqual({ start: 4, end: 9 });
+    expect(resolveByteRange({ headers, etag: '"bar"', size: 10 })).toEqual(null);
 
     headers.set('if-range', 'W/"foo"');
-    headers.set('etag', 'W/"foo"');
+    expect(resolveByteRange({ headers, etag: 'W/"foo"', size: 10 })).toEqual(null);
+  });
+
+  it('returns null when if-range is given without a current etag', () => {
+    const headers = new Headers({ range: 'bytes=4-', 'if-range': '"foo"' });
+    expect(resolveByteRange({ headers, size: 10 })).toEqual(null);
+
+    headers.set('etag', '"foo"');
     expect(resolveByteRange({ headers, size: 10 })).toEqual(null);
   });
 });

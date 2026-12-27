@@ -19,20 +19,14 @@ interface Params {
 export function resolveByteRange(request: Params): ByteRange | 'unsatisfiable' | null {
   const range = request.headers.get('range');
   const ifRange = request.headers.get('if-range');
-  const etag = request.etag ?? request.headers.get('etag');
+  const { etag } = request;
 
   if (range == null) {
     return null;
   }
 
-  if (ifRange != null) {
-    if (etag != null && ifRange !== etag) {
-      return null;
-    }
-
-    if (etag?.startsWith('W/') === true) {
-      return null;
-    }
+  if (ifRange != null && (etag == null || etag.startsWith('W/') || ifRange !== etag)) {
+    return null;
   }
 
   const rangeMatches = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
