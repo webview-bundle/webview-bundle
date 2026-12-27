@@ -42,7 +42,7 @@ setup-ffi:
     cargo binstall cargo-ndk -y
 
 # Test all files
-test: test-rs test-js test-ffi test-deno test-e2e test-e2e-ffi
+test: test-rs test-js test-mobile test-deno test-e2e
 
 # Test Rust files
 test-rs:
@@ -52,17 +52,14 @@ test-rs:
 test-js: build-napi build-js
     yarn vitest run --config vitest.workspace.ts
 
-# Test FFI
-test-ffi: build-ffi
-    yarn workspace wvb-ffi run test-ffi
+# Test Android and iOS SDKs
+test-mobile: build-ffi
+    yarn workspace wvb-android run test
+    yarn workspace wvb-ios run test
 
 # Test E2E
 test-e2e:
     yarn vitest run --config vitest.e2e.workspace.ts
-
-# Test FFI-E2E
-test-e2e-ffi:
-    yarn workspace wvb-ffi run e2e-ffi
 
 # Test deno files
 [working-directory: 'packages/deno']
@@ -123,7 +120,7 @@ build-js:
 
 # Build FFI packages
 build-ffi:
-    yarn workspaces foreach -Apt run build-ffi
+    yarn workspace wvb-ffi run build
 
 # Build Deno crate
 build-deno:

@@ -12,6 +12,8 @@ jobs:
     if: "!contains(github.event.head_commit.message, '[skip ci]')"
     outputs:
       ffi: ${{ steps.filter.outputs.ffi }}
+      android: ${{ steps.filter.outputs.ffi == 'true' || steps.filter.outputs.android == 'true' }}
+      ios: ${{ steps.filter.outputs.ffi == 'true' || steps.filter.outputs.ios == 'true' }}
     steps:
       - name: Git checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # 7.0.1
@@ -27,9 +29,13 @@ jobs:
               - 'Cargo.lock'
               - '.github/workflows/ci-ffi.yaml'
               - '.github/actions/**'
-  ffi-test-android:
+            android:
+              - 'packages/android/**'
+            ios:
+              - 'packages/ios/**'
+  ffi-build-android:
     needs: [detect-changes]
-    if: needs.detect-changes.outputs.ffi == 'true'
+    if: needs.detect-changes.outputs.android == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Git checkout
@@ -59,7 +65,7 @@ jobs:
           rustup target add x86_64-linux-android
           cargo install cargo-ndk
       - name: Build ffi android
-        run: yarn workspace wvb-ffi run build-ffi-android --target x86_64-linux-android
+        run: yarn workspace wvb-ffi run build-android --target x86_64-linux-android
       - name: Collect native binary sizes
         run: node ./xtask/cli.ts size collect --out size-report/ffi-android.json
       - name: Upload size report
@@ -68,35 +74,101 @@ jobs:
           name: size-report-ffi-android
           path: size-report
           if-no-files-found: error
-      - name: Test ffi android
-        run: yarn workspace wvb-ffi run test-ffi-android
-      - name: Read Appium driver version
-        id: appium-driver
-        run: echo "version=$(jq -r '.uiautomator2' packages/ffi/e2e/appium-drivers.json)" >> "$GITHUB_OUTPUT"
-      - name: Cache Appium drivers
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # 6.1.0
+      - name: Upload ffi
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # 7.0.2
         with:
-          path: ~/.appium
-          key: ${{ runner.os }}-appium-uiautomator2-${{ steps.appium-driver.outputs.version }}
+          name: ffi-android
+          path: packages/ffi/.output/android.zip
+          if-no-files-found: error
+          include-hidden-files: true
+  ffi-test-android:
+    needs: [detect-changes, ffi-build-android]
+    if: ${{ !cancelled() && needs.detect-changes.outputs.android == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Git checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # 7.0.1
+      - name: Setup Node.js
+        uses: ./.github/actions/node-setup
+      - run: yarn install --immutable
+      - name: Use JDK 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v5
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+      - name: Install android sdk
+        uses: malinskiy/action-android/install-sdk@fa103ef30331e95f266418a6a97e98f61f626887 # release/0.1.7
+      - name: Download ffi
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # 8.0.2
+        with:
+          name: ffi-android
+          path: packages/ffi/.output
+      - name: Unpack ffi
+        run: |
+          mkdir -p packages/ffi/dist
+          unzip -o packages/ffi/.output/android.zip -d packages/ffi/dist/android
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-          ls -la /dev/kvm
-      - name: Run e2e test
+      - name: Test android
+        run: yarn workspace wvb-android run test -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect
+  ffi-e2e-android:
+    needs: [detect-changes, ffi-build-android]
+    # Runs even when the build failed, as a skipped check would count as passed.
+    if: ${{ !cancelled() && needs.detect-changes.outputs.android == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Git checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # 7.0.1
+      - name: Setup Node.js
+        uses: ./.github/actions/node-setup
+      - run: yarn install --immutable
+      - name: Use JDK 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v5
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+      - name: Download ffi
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # 8.0.2
+        with:
+          name: ffi-android
+          path: packages/ffi/.output
+      - name: Unpack ffi
+        run: |
+          mkdir -p packages/ffi/dist
+          unzip -o packages/ffi/.output/android.zip -d packages/ffi/dist/android
+      - name: Build testapp
+        run: yarn workspace wvb-android run testapp-build
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Test e2e
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
-          api-level: 31
+          api-level: 36
           arch: x86_64
           target: google_apis
-          force-avd-creation: false
-          emulator-options: -no-window -no-snapshot-save -noaudio -no-boot-anim -gpu swiftshader_indirect
+          profile: pixel_7
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
-          script: yarn workspace wvb-ffi run e2e-ffi-android
-  ffi-test-apple:
+          script: yarn workspace wvb-android run test-e2e --target android --reporter list,junit --assertion-timeout 20000
+      - name: Upload report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # 7.0.2
+        with:
+          name: e2e-android
+          path: packages/android/.e2e
+          if-no-files-found: warn
+          include-hidden-files: true
+          retention-days: 7
+  ffi-build-apple:
     needs: [detect-changes]
-    if: needs.detect-changes.outputs.ffi == 'true'
+    if: needs.detect-changes.outputs.ios == 'true'
     runs-on: macos-latest
     steps:
       - name: Git checkout
@@ -114,12 +186,8 @@ jobs:
             aarch64-apple-ios-sim \
             x86_64-apple-ios \
             x86_64-apple-darwin
-      - name: Install tuist
-        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # 5.5.0
-        with:
-          install_args: "tuist"
       - name: Build ffi apple
-        run: yarn workspace wvb-ffi run build-ffi-apple
+        run: yarn workspace wvb-ffi run build-apple
       - name: Collect native binary sizes
         run: node ./xtask/cli.ts size collect --out size-report/ffi-apple.json
       - name: Upload size report
@@ -128,21 +196,89 @@ jobs:
           name: size-report-ffi-apple
           path: size-report
           if-no-files-found: error
-      - name: Test ffi apple
-        run: yarn workspace wvb-ffi run test-ffi-apple
-      - name: Read Appium driver version
-        id: appium-driver
-        run: echo "version=$(jq -r '.xcuitest' packages/ffi/e2e/appium-drivers.json)" >> "$GITHUB_OUTPUT"
-      - name: Cache Appium drivers
+      - name: Upload ffi
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # 7.0.2
+        with:
+          name: ffi-apple
+          path: |
+            packages/ffi/.output/apple.zip
+            packages/ffi/.output/WebviewBundleFFI.xcframework.zip
+          if-no-files-found: error
+          include-hidden-files: true
+  ffi-test-apple:
+    needs: [detect-changes, ffi-build-apple]
+    # Runs even when the build failed, as a skipped check would count as passed.
+    if: ${{ !cancelled() && needs.detect-changes.outputs.ios == 'true' }}
+    runs-on: macos-26
+    steps:
+      - name: Git checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # 7.0.1
+      - name: Setup Node.js
+        uses: ./.github/actions/node-setup
+      - run: yarn install --immutable
+      - name: Download ffi
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # 8.0.2
+        with:
+          name: ffi-apple
+          path: packages/ffi/.output
+      - name: Unpack ffi
+        run: |
+          mkdir -p packages/ffi/dist
+          unzip -o packages/ffi/.output/apple.zip -d packages/ffi/dist/apple
+          unzip -o packages/ffi/.output/WebviewBundleFFI.xcframework.zip -d packages/ffi/dist/apple
+      - name: Test ios
+        run: yarn workspace wvb-ios run test
+  ffi-e2e-ios:
+    needs: [detect-changes, ffi-build-apple]
+    # Runs even when the build failed, as a skipped check would count as passed.
+    if: ${{ !cancelled() && needs.detect-changes.outputs.ios == 'true' }}
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - name: Git checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # 7.0.1
+      - name: Setup Node.js
+        uses: ./.github/actions/node-setup
+      - run: yarn install --immutable
+      - name: Setup tuist
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # 5.5.0
+        with:
+          install_args: 'tuist'
+      - name: Download ffi
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # 8.0.2
+        with:
+          name: ffi-apple
+          path: packages/ffi/.output
+      - name: Unpack ffi
+        run: |
+          mkdir -p packages/ffi/dist
+          unzip -o packages/ffi/.output/apple.zip -d packages/ffi/dist/apple
+          unzip -o packages/ffi/.output/WebviewBundleFFI.xcframework.zip -d packages/ffi/dist/apple
+      - name: Build testapp
+        run: yarn workspace wvb-ios run testapp-build
+      - name: Cache agent-device runner
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # 6.1.0
         with:
-          path: ~/.appium
-          key: ${{ runner.os }}-appium-xcuitest-${{ steps.appium-driver.outputs.version }}
-      - name: Run e2e test
-        run: yarn workspace wvb-ffi run e2e-ffi-apple
+          path: ~/.agent-device/apple-runner/derived
+          key: agent-device-runner-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
+      - name: Boot simulator
+        # The accessibility tree changes between iOS releases, so the runtime is pinned.
+        run: |
+          UDID=$(xcrun simctl create e2e "iPhone 17" com.apple.CoreSimulator.SimRuntime.iOS-26-5)
+          xcrun simctl bootstatus "$UDID" -b
+      - name: Test e2e
+        run: yarn workspace wvb-ios run test-e2e --target ios --reporter list,junit --assertion-timeout 20000
+      - name: Upload report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # 7.0.2
+        with:
+          name: e2e-ios
+          path: packages/ios/.e2e
+          if-no-files-found: warn
+          include-hidden-files: true
+          retention-days: 7
   ffi-size-report:
-    needs: [detect-changes, ffi-test-android, ffi-test-apple]
-    # Report whatever was measured, even if a test step failed after the build.
+    needs: [detect-changes, ffi-build-android, ffi-build-apple]
     if: ${{ !cancelled() && needs.detect-changes.outputs.ffi == 'true' }}
     runs-on: ubuntu-latest
     permissions:

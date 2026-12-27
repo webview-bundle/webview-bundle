@@ -1,4 +1,4 @@
-//! FFI bindings for the WebViewBundle library, generated via [UniFFI](https://mozilla.github.io/uniffi-rs/).
+//! FFI bindings for the WebviewBundle library, generated via [UniFFI](https://mozilla.github.io/uniffi-rs/).
 //!
 //! Each module exposes a thin wrapper over the corresponding `wvb` core type,
 //! translating between Rust-native types and the flattened record/enum/object

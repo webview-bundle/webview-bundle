@@ -18,6 +18,7 @@ jobs:
     outputs:
       release_commit: ${{ steps.detect.outputs.release_commit }}
       release_packages: ${{ steps.detect.outputs.release_packages }}
+      snapshot_id: ${{ steps.snapshot.outputs.id }}
     steps:
       - name: Git checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # 7.0.1
@@ -37,6 +38,11 @@ jobs:
           echo "release_commit=true" >> "$GITHUB_OUTPUT"
           echo "release_packages=$packages" >> "$GITHUB_OUTPUT"
           echo "$record: $packages"
+      # Decided once, as every job of a snapshot has to agree on it.
+      - name: Name snapshot
+        id: snapshot
+        if: github.event_name == 'workflow_dispatch'
+        run: echo "id=snapshot-${GITHUB_SHA::7}-$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
 
   build-napi:
     name: build-napi (${{ matrix.settings.host }}, ${{ matrix.settings.target }})
@@ -158,7 +164,7 @@ jobs:
             i686-linux-android
           cargo install cargo-ndk
       - name: Build ffi android
-        run: yarn workspace wvb-ffi run build-ffi-android
+        run: yarn workspace wvb-ffi run build-android
       - name: Upload artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # 7.0.2
         with:
@@ -185,19 +191,15 @@ jobs:
             aarch64-apple-ios-sim \
             x86_64-apple-ios \
             x86_64-apple-darwin
-      - name: Install tuist
-        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # 5.5.0
-        with:
-          install_args: "tuist"
       - name: Build ffi apple
-        run: yarn workspace wvb-ffi run build-ffi-apple
+        run: yarn workspace wvb-ffi run build-apple
       - name: Upload artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # 7.0.2
         with:
           name: ffi-apple
           path: |
             packages/ffi/.output/apple.zip
-            packages/ffi/.output/WebViewBundleFFI.xcframework.zip
+            packages/ffi/.output/WebviewBundleFFI.xcframework.zip
           if-no-files-found: error
           overwrite: true
 
@@ -364,9 +366,146 @@ jobs:
         id: crates-io-auth
         uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # 1.0.6
       - name: Snapshot
-        run: yarn prp snapshot
+        run: yarn prp snapshot "$SNAPSHOT_ID"
         shell: bash
         env:
+          SNAPSHOT_ID: ${{ needs.detect.outputs.snapshot_id }}
           GITHUB_TOKEN: ${{ github.token }}
           CARGO_REGISTRY_TOKEN: ${{ steps.crates-io-auth.outputs.token }}
           WVB_BUNDLE_NATIVE_STRICT: "1"
+
+  publish-android:
+    runs-on: ubuntu-latest
+    needs: [detect, release, snapshot]
+    if: >-
+      !cancelled() &&
+      (needs.snapshot.result == 'success' ||
+      (needs.release.result == 'success' &&
+      contains(fromJSON(needs.detect.outputs.release_packages || '[]'), 'packages/android')))
+    permissions:
+      contents: read
+    steps:
+      - name: Git checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # 7.0.1
+      - name: Setup Node.js
+        uses: ./.github/actions/node-setup
+      - run: yarn install --immutable
+      - name: Use JDK 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v5
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+      - name: Install android sdk
+        uses: malinskiy/action-android/install-sdk@fa103ef30331e95f266418a6a97e98f61f626887 # release/0.1.7
+      - name: Resolve version
+        run: |
+          version=$(jq -r .version packages/android/package.json)
+          if [ -n "$SNAPSHOT_ID" ]; then
+            echo "FFI_TAG=$SNAPSHOT_ID" >> "$GITHUB_ENV"
+            # Maven Central only takes snapshots whose version ends with `-SNAPSHOT`.
+            echo "VERSION=$version-${SNAPSHOT_ID#snapshot-}-SNAPSHOT" >> "$GITHUB_ENV"
+            echo "PUBLISH_TASK=publishToMavenCentral" >> "$GITHUB_ENV"
+          else
+            echo "FFI_TAG=ffi/$version" >> "$GITHUB_ENV"
+            echo "VERSION=$version" >> "$GITHUB_ENV"
+            echo "PUBLISH_TASK=publishAndReleaseToMavenCentral" >> "$GITHUB_ENV"
+          fi
+        env:
+          SNAPSHOT_ID: ${{ needs.detect.outputs.snapshot_id }}
+      - name: Install released ffi
+        run: |
+          gh release download "$FFI_TAG" --pattern android.zip --dir packages/ffi/.output
+          mkdir -p packages/ffi/dist
+          unzip -o packages/ffi/.output/android.zip -d packages/ffi/dist/android
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Publish to Maven Central
+        working-directory: packages/android
+        run: |
+          pom="https://repo1.maven.org/maven2/dev/wvb/webview-bundle-android/$VERSION/webview-bundle-android-$VERSION.pom"
+          if curl -sfI "$pom" > /dev/null; then
+            echo "$VERSION is already published"
+            exit 0
+          fi
+          ./gradlew ":lib:$PUBLISH_TASK" -PVERSION="$VERSION" --no-configuration-cache
+        env:
+          ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.SIGNING_IN_MEMORY_KEY }}
+          ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.SIGNING_IN_MEMORY_KEY_PASSWORD }}
+
+  mirroring-ios:
+    runs-on: macos-26
+    needs: [detect, release, snapshot]
+    if: >-
+      !cancelled() &&
+      (needs.snapshot.result == 'success' ||
+      (needs.release.result == 'success' &&
+      contains(fromJSON(needs.detect.outputs.release_packages || '[]'), 'packages/ios')))
+    permissions:
+      contents: read
+    steps:
+      - name: Git checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # 7.0.1
+      - name: Setup Node.js
+        uses: ./.github/actions/node-setup
+      - run: yarn install --immutable
+      - name: Resolve version
+        run: |
+          version=$(jq -r .version packages/ios/package.json)
+          if [ -n "$SNAPSHOT_ID" ]; then
+            echo "FFI_TAG=$SNAPSHOT_ID" >> "$GITHUB_ENV"
+            echo "MIRRORING_TAG=v$version-$SNAPSHOT_ID" >> "$GITHUB_ENV"
+          else
+            echo "FFI_TAG=ffi/$version" >> "$GITHUB_ENV"
+            echo "MIRRORING_TAG=v$version" >> "$GITHUB_ENV"
+          fi
+        env:
+          SNAPSHOT_ID: ${{ needs.detect.outputs.snapshot_id }}
+      - name: Install released ffi
+        run: |
+          gh release download "$FFI_TAG" --pattern apple.zip \
+            --pattern WebviewBundleFFI.xcframework.zip --dir packages/ffi/.output
+          mkdir -p packages/ffi/dist
+          unzip -o packages/ffi/.output/apple.zip -d packages/ffi/dist/apple
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Build mirroring
+        run: |
+          node ./xtask/cli.ts ios mirroring build --out .ios-mirroring/tree \
+            --ffi-tag "$FFI_TAG" --xcframework packages/ffi/.output/WebviewBundleFFI.xcframework.zip
+      - name: Verify mirroring
+        run: |
+          cp -R .ios-mirroring/tree "$RUNNER_TEMP/verify"
+          swift build --package-path "$RUNNER_TEMP/verify"
+      - name: Create mirroring token
+        id: mirroring-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # 3.5.0
+        with:
+          client-id: ${{ secrets.WVB_GITHUB_APP_CLIENT_ID }}
+          private-key: ${{ secrets.WVB_GITHUB_APP_PRIVATE_KEY }}
+          owner: webview-bundle
+          repositories: webview-bundle-ios
+      - name: Checkout mirroring
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # 7.0.1
+        with:
+          repository: webview-bundle/webview-bundle-ios
+          token: ${{ steps.mirroring-token.outputs.token }}
+          path: .ios-mirroring/repo
+          fetch-depth: '0'
+          fetch-tags: 'true'
+      - name: Push mirroring
+        run: |
+          git -C .ios-mirroring/repo config user.name "github-actions[bot]"
+          git -C .ios-mirroring/repo config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          node ./xtask/cli.ts ios mirroring push --tree .ios-mirroring/tree --repo .ios-mirroring/repo \
+            --tag "MIRRORING_TAG" --source-sha "$GITHUB_SHA" ${{ github.event_name == 'workflow_dispatch' && '--tag-only' || '' }}
+      - name: Create mirroring release
+        if: github.event_name == 'push'
+        run: |
+          gh release view "MIRRORING_TAG" --repo webview-bundle/webview-bundle-ios > /dev/null 2>&1 ||
+            gh release create "MIRRORING_TAG" --repo webview-bundle/webview-bundle-ios --verify-tag \
+              --title "webview-bundle-ios MIRRORING_TAG" \
+              --notes "See the [release notes](https://github.com/webview-bundle/webview-bundle/releases/tag/ios/${MIRRORING_TAG#v})."
+        env:
+          GH_TOKEN: ${{ steps.mirroring-token.outputs.token }}
