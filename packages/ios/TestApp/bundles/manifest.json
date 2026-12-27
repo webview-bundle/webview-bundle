@@ -1,0 +1,11 @@
+{
+  "manifestVersion": 1,
+  "bundles": {
+    "testapp": {
+      "versions": {
+        "1.0.0": {}
+      },
+      "currentVersion": "1.0.0"
+    }
+  }
+}

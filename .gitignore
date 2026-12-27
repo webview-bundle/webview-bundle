@@ -27,6 +27,7 @@ artifacts-merged/
 /Package.swift
 /.swiftpm
 .wvb/
+/.ios-mirroring
 
 # AI
 .claude/

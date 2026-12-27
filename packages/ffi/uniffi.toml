@@ -5,4 +5,4 @@ package_name = "dev.wvb"
 
 [bindings.swift]
 ffi_module_name = "wvb_ffi"
-module_name     = "WebViewBundleLibrary"
+module_name     = "WebviewBundleLibrary"
