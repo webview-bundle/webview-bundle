@@ -11,12 +11,17 @@ interface ReadBundleStreamParams {
   baseDir: string;
   bundle: string;
   version: string;
+  range?: {
+    start: number;
+    end: number;
+  };
 }
 
 export async function readBundleStream({
   baseDir,
   bundle,
   version,
+  range,
 }: ReadBundleStreamParams): Promise<ReadStream | null> {
   const filePath = getBundleFilePath(baseDir, bundle, version);
   try {
@@ -27,7 +32,7 @@ export async function readBundleStream({
     }
     throw e;
   }
-  return createReadStream(filePath);
+  return createReadStream(filePath, { ...range });
 }
 
 export const BundleVersionDataSchema = z.object({
@@ -60,16 +65,49 @@ export async function readBundleVersionData({
   }
 }
 
+interface GetBundleFileSizeParams {
+  baseDir: string;
+  bundle: string;
+  version: string;
+}
+
 export async function getBundleFileSize({
   baseDir,
   bundle,
   version,
-}: ReadBundleStreamParams): Promise<number | null> {
+}: GetBundleFileSizeParams): Promise<number | null> {
   try {
     const filePath = getBundleFilePath(baseDir, bundle, version);
     const stats = await fs.stat(filePath);
 
     return stats.size;
+  } catch (e) {
+    if (isFileNotFoundError(e)) {
+      return null;
+    }
+    throw e;
+  }
+}
+
+interface GetBundleETagParams {
+  baseDir: string;
+  bundle: string;
+  version: string;
+}
+
+export async function getBundleETag({
+  baseDir,
+  bundle,
+  version,
+}: GetBundleETagParams): Promise<string | null> {
+  try {
+    const stats = await fs.stat(getBundleFilePath(baseDir, bundle, version), { bigint: true });
+    const size = stats.size.toString(16);
+    const mtimeNs = stats.mtimeNs.toString(16);
+    const ino = stats.ino.toString(16);
+    const etag = `"${size}-${mtimeNs}-${ino}"`;
+
+    return etag;
   } catch (e) {
     if (isFileNotFoundError(e)) {
       return null;
