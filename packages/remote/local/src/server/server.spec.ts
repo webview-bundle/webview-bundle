@@ -237,6 +237,28 @@ describe('webviewBundleRemote', () => {
     expect(response.headers.get('content-length')).toBe('11');
     expect(await response.text()).toBe('bundle-data');
   });
+
+  it('serves the rest of a bundle for a range request', async () => {
+    await writeBundle('app', '1.2.3', 'bundle-data');
+    const server = webviewBundleServer({ baseDir });
+    const etag = (await server.request('/bundles/app/1.2.3')).headers.get('etag')!;
+    const request = (headers: Record<string, string>) =>
+      server.request('/bundles/app/1.2.3', { headers });
+
+    const partial = await request({ range: 'bytes=7-', 'if-range': etag });
+    expect(partial.status).toBe(206);
+    expect(partial.headers.get('content-range')).toBe('bytes 7-10/11');
+    expect(partial.headers.get('content-length')).toBe('4');
+    expect(await partial.text()).toBe('data');
+
+    const changed = await request({ range: 'bytes=7-', 'if-range': '"old"' });
+    expect(changed.status).toBe(200);
+    expect(await changed.text()).toBe('bundle-data');
+
+    const outside = await request({ range: 'bytes=11-' });
+    expect(outside.status).toBe(416);
+    expect(outside.headers.get('content-range')).toBe('bytes */11');
+  });
 });
 
 async function writeUpdate(
