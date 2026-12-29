@@ -59,9 +59,11 @@ export class AttwCommand extends Command {
             error: `${prefix} pack failed with exit code: ${packed.exitCode}`,
           };
         }
+        const isDual = JSON.stringify(workspace.pkg.exports ?? {}).includes('"require":');
+        const profile = isDual ? 'node16' : 'esm-only';
         const attw = await runCommand(
           'yarn',
-          ['exec', 'attw', path.join(workspace.absolutePath, 'package.tgz'), '--profile', 'node16'],
+          ['exec', 'attw', path.join(workspace.absolutePath, 'package.tgz'), '--profile', profile],
           {
             cwd: ROOT_DIR,
             prefix: `${prefix} `,

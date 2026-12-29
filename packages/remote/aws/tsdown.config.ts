@@ -8,12 +8,11 @@ export default defineConfig([
       './src/pulumi/index.ts',
       './src/cdk/index.ts',
     ],
-    format: ['esm', 'cjs'],
+    format: ['esm'],
     platform: 'node',
-    target: 'node22',
+    target: 'node22.12',
     dts: true,
     clean: true,
-    // Keep asset paths relative to each public entry point in both module formats.
     fixedExtension: true,
   },
   {
