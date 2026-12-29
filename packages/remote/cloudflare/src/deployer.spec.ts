@@ -1,4 +1,3 @@
-import 'cloudflare/shims/web';
 import { Readable } from 'node:stream';
 import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { sdkStreamMixin } from '@smithy/util-stream';
@@ -69,18 +68,19 @@ describe('cloudflareRemoteDeployer', () => {
     });
 
     const pointerWrites = put.mock.calls.filter(
-      ([namespace, key]) =>
-        namespace === 'namespace' && key === 'channels/beta/updates/2/current.json'
+      ([key, params]) =>
+        params.namespace_id === 'namespace' && key === 'channels/beta/updates/2/current.json'
     );
     expect(pointerWrites).toHaveLength(1);
-    const current = JSON.parse(pointerWrites[0]![2].value);
+    const current = JSON.parse(pointerWrites[0]![1].value as string);
     expect(Number.isFinite(Date.parse(current.currentAt))).toBe(true);
     const updateWrites = put.mock.calls.filter(
-      ([namespace, key]) =>
-        namespace === 'namespace' && key === `channels/beta/updates/2/${current.updateId}.json`
+      ([key, params]) =>
+        params.namespace_id === 'namespace' &&
+        key === `channels/beta/updates/2/${current.updateId}.json`
     );
     expect(updateWrites).toHaveLength(1);
-    const update = JSON.parse(updateWrites[0]![2].value);
+    const update = JSON.parse(updateWrites[0]![1].value as string);
     expect(update.data).toMatchObject({
       id: current.updateId,
       runtimeVersion: 2,
@@ -92,8 +92,8 @@ describe('cloudflareRemoteDeployer', () => {
     expect(update.etag).toEqual(expect.any(String));
     expect(update.signatures).toEqual([{ id: 'test', alg: 'custom', sig: 'signed' }]);
     expect(sign).toHaveBeenCalledOnce();
-    expect(pointerWrites[0]![2].account_id).toBe('account');
-    expect(updateWrites[0]![2].account_id).toBe('account');
+    expect(pointerWrites[0]![1].account_id).toBe('account');
+    expect(updateWrites[0]![1].account_id).toBe('account');
   });
 
   it('merges bundle versions and preserves existing metadata when no replacement metadata is supplied', async () => {
@@ -137,16 +137,16 @@ describe('cloudflareRemoteDeployer', () => {
     }).deploy({ bundles: [{ name: 'main', version: 'v2' }] });
 
     const pointerWrites = put.mock.calls.filter(
-      ([namespace, key]) => namespace === 'namespace' && key === 'updates/1/current.json'
+      ([key, params]) => params.namespace_id === 'namespace' && key === 'updates/1/current.json'
     );
     expect(pointerWrites).toHaveLength(1);
-    const current = JSON.parse(pointerWrites[0]![2].value);
+    const current = JSON.parse(pointerWrites[0]![1].value as string);
     const updateWrites = put.mock.calls.filter(
-      ([namespace, key]) =>
-        namespace === 'namespace' && key === `updates/1/${current.updateId}.json`
+      ([key, params]) =>
+        params.namespace_id === 'namespace' && key === `updates/1/${current.updateId}.json`
     );
     expect(updateWrites).toHaveLength(1);
-    const update = JSON.parse(updateWrites[0]![2].value);
+    const update = JSON.parse(updateWrites[0]![1].value as string);
     expect(update.data.bundles).toEqual([
       { name: 'existing', version: 'v1' },
       { name: 'main', version: 'v2' },
@@ -209,6 +209,6 @@ describe('cloudflareRemoteDeployer', () => {
         s3Client,
       }).deploy({ bundles: [] })
     ).rejects.toBe(writeError);
-    expect(put.mock.calls.filter(([, key]) => key === 'updates/1/current.json')).toHaveLength(0);
+    expect(put.mock.calls.filter(([key]) => key === 'updates/1/current.json')).toHaveLength(0);
   });
 });

@@ -46,7 +46,7 @@
   },
   "dependencies": {
     "@wvb/config": "workspace:*",
-    "hono": "^4",
+    "hono": "^5",
     "zod": "^4"
   },
   "devDependencies": {

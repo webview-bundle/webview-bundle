@@ -21,7 +21,8 @@ export async function readKVJsonValue<T = unknown>(
   params: { accountId: string; namespaceId: string; key: string }
 ): Promise<T | null> {
   try {
-    const response = await client.kv.namespaces.values.get(params.namespaceId, params.key, {
+    const response = await client.kv.namespaces.values.get(params.key, {
+      namespace_id: params.namespaceId,
       account_id: params.accountId,
     });
     return (await response.json()) as T;
@@ -37,7 +38,8 @@ export async function writeKVJsonValue(
   client: Cloudflare,
   params: { accountId: string; namespaceId: string; key: string; data: unknown }
 ): Promise<void> {
-  await client.kv.namespaces.values.update(params.namespaceId, params.key, {
+  await client.kv.namespaces.values.update(params.key, {
+    namespace_id: params.namespaceId,
     account_id: params.accountId,
     value: JSON.stringify(params.data),
   });

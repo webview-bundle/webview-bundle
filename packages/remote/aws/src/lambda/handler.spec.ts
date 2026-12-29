@@ -7,7 +7,19 @@ it('rewrites a download to the uploaded S3 key and forwards the original request
   const s3Client = new S3Client({ region: 'us-east-1' });
   using send = vi.spyOn(s3Client, 'send');
   const onError = vi.fn();
-  const handler = webviewBundleRemoteHandler({ bucketName: 'bundles', s3Client, onError });
+  let logged = false;
+  const logAccess = vi.fn(async () => {
+    await new Promise(resolve => setTimeout(resolve, 5));
+    logged = true;
+  });
+  const handler = webviewBundleRemoteHandler({
+    bucketName: 'bundles',
+    s3Client,
+    onError,
+    access: {
+      log: logAccess,
+    },
+  });
   const event: CloudFrontRequestEvent = {
     Records: [
       {
@@ -32,7 +44,9 @@ it('rewrites a download to the uploaded S3 key and forwards the original request
   const callback = vi.fn();
   const response = await handler(event, {} as Context, callback);
   expect(response).toEqual(expect.objectContaining({ uri: '/bundles/main/v1.wvb' }));
-  expect(callback).toHaveBeenCalledExactlyOnceWith(null, event.Records[0]!.cf.request);
+  expect(callback).not.toHaveBeenCalled();
+  expect(logged).toBe(true);
+  expect(logAccess).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ status: undefined }));
   expect(send).not.toHaveBeenCalled();
   expect(onError).not.toHaveBeenCalled();
 });

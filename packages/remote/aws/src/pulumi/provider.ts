@@ -1,19 +1,82 @@
 import * as aws from '@pulumi/aws';
 import * as pulumi from '@pulumi/pulumi';
-import type { AssetArchive } from '@pulumi/pulumi/asset/archive.js';
+import { mergeCacheHeaders } from '../cache-headers.js';
+import { override } from '../override.js';
 import { getLambdaCode } from './lambda.js';
-import type { LambdaRuntime } from './types.js';
 
-export interface WebviewBundleRemoteLambdaCodeConfig {
-  name?: pulumi.Input<string>;
-  description?: pulumi.Input<string>;
-  code?: pulumi.Input<AssetArchive>;
-  runtime?: pulumi.Input<LambdaRuntime>;
-  handler?: pulumi.Input<string>;
-  timeout?: pulumi.Input<number>;
-  memorySize?: pulumi.Input<number>;
-  tags?: pulumi.Input<{ [key: string]: pulumi.Input<string> }>;
-}
+/** Function settings, except for the ones which Lambda@Edge does not support. */
+export type WebviewBundleRemoteLambdaCodeConfig = Omit<
+  aws.lambda.FunctionArgs,
+  | 'architectures'
+  | 'capacityProviderConfig'
+  | 'deadLetterConfig'
+  | 'durableConfig'
+  | 'environment'
+  | 'ephemeralStorage'
+  | 'fileSystemConfig'
+  | 'imageConfig'
+  | 'imageUri'
+  | 'kmsKeyArn'
+  | 'layers'
+  | 'packageType'
+  | 'publish'
+  | 'publishTo'
+  | 'region'
+  | 'replacementSecurityGroupIds'
+  | 'replaceSecurityGroupsOnDestroy'
+  | 'reservedConcurrentExecutions'
+  | 'role'
+  | 'snapStart'
+  | 'tenancyConfig'
+  | 'tracingConfig'
+  | 'vpcConfig'
+>;
+
+type DefaultCacheBehavior = aws.types.input.cloudfront.DistributionDefaultCacheBehavior;
+
+/**
+ * Settings of the default cache behavior, except for the origin and the policies which cannot be
+ * used with `forwardedValues`.
+ *
+ * - `forwardedValues.headers` are added to the headers required by the remote.
+ * - `lambdaFunctionAssociations` are added to the origin request handler, which must stay the only
+ *   one of its type.
+ */
+export type WebviewBundleRemoteDefaultCacheBehavior = Partial<
+  Omit<
+    DefaultCacheBehavior,
+    'targetOriginId' | 'cachePolicyId' | 'originRequestPolicyId' | 'forwardedValues'
+  >
+> & {
+  forwardedValues?: Partial<aws.types.input.cloudfront.DistributionDefaultCacheBehaviorForwardedValues>;
+};
+
+/** Bucket settings without a dedicated option. Use `bucketPolicyStatements` to extend the policy. */
+export type WebviewBundleRemoteBucketArgs = Omit<
+  aws.s3.BucketArgs,
+  'bucket' | 'bucketPrefix' | 'forceDestroy' | 'tags' | 'policy' | 'region'
+>;
+
+/** Role settings without a dedicated option. The trust policy is controlled by the remote. */
+export type WebviewBundleRemoteLambdaRoleArgs = Omit<
+  aws.iam.RoleArgs,
+  'name' | 'namePrefix' | 'assumeRolePolicy' | 'inlinePolicies'
+>;
+
+/** Distribution settings without a dedicated option. `origins` are added to the bucket origin. */
+export type WebviewBundleRemoteCloudfrontArgs = Partial<
+  Omit<
+    aws.cloudfront.DistributionArgs,
+    | 'aliases'
+    | 'comment'
+    | 'viewerCertificate'
+    | 'tags'
+    | 'enabled'
+    | 'httpVersion'
+    | 'waitForDeployment'
+    | 'defaultCacheBehavior'
+  >
+>;
 
 export interface WebviewBundleRemoteProviderConfig {
   name?: string;
@@ -21,9 +84,17 @@ export interface WebviewBundleRemoteProviderConfig {
   bucketName?: string;
   bucketForceDestroy?: pulumi.Input<boolean>;
   bucketTags?: pulumi.Input<{ [key: string]: pulumi.Input<string> }>;
+  bucketArgs?: WebviewBundleRemoteBucketArgs;
+  /** Statements added to the bucket policy required by the remote. */
+  bucketPolicyStatements?: pulumi.Input<pulumi.Input<aws.iam.PolicyStatement>[]>;
+  originAccessIdentityComment?: pulumi.Input<string>;
   lambdaOriginRequest?: WebviewBundleRemoteLambdaCodeConfig;
   lambdaRoleName?: pulumi.Input<string>;
+  lambdaRoleArgs?: WebviewBundleRemoteLambdaRoleArgs;
+  /** Actions allowed on every resource. Use `lambdaPolicyStatements` to restrict the resources. */
   lambdaPolicyActions?: string[];
+  /** Statements added to the role policy required by the remote. */
+  lambdaPolicyStatements?: pulumi.Input<aws.types.input.iam.GetPolicyDocumentStatementArgs>[];
   lambdaRolePolicyName?: pulumi.Input<string>;
   cloudfrontAliases?: pulumi.Input<pulumi.Input<string>[]>;
   cloudfrontComment?: pulumi.Input<string>;
@@ -32,6 +103,8 @@ export interface WebviewBundleRemoteProviderConfig {
   cloudfrontEnabled?: pulumi.Input<boolean>;
   cloudfrontHttpVersion?: pulumi.Input<'http1.1' | 'http2' | 'http2and3' | 'http3'>;
   cloudfrontWaitForDeployment?: pulumi.Input<boolean>;
+  cloudfrontDefaultCacheBehavior?: WebviewBundleRemoteDefaultCacheBehavior;
+  cloudfrontArgs?: WebviewBundleRemoteCloudfrontArgs;
 }
 
 export class WebviewBundleRemoteProvider extends pulumi.ComponentResource {
@@ -56,9 +129,14 @@ export class WebviewBundleRemoteProvider extends pulumi.ComponentResource {
       bucketName = `${baseName}-bucket`,
       bucketForceDestroy,
       bucketTags,
+      bucketArgs,
+      bucketPolicyStatements = [],
+      originAccessIdentityComment = bucketName,
       lambdaOriginRequest,
       lambdaRoleName = `${baseName}-lambda-role`,
+      lambdaRoleArgs,
       lambdaPolicyActions = [],
+      lambdaPolicyStatements = [],
       lambdaRolePolicyName = `${baseName}-lambda-role-policy`,
       cloudfrontAliases,
       cloudfrontEnabled = true,
@@ -69,6 +147,8 @@ export class WebviewBundleRemoteProvider extends pulumi.ComponentResource {
       },
       cloudfrontWaitForDeployment = true,
       cloudfrontTags,
+      cloudfrontDefaultCacheBehavior,
+      cloudfrontArgs,
     } = config;
 
     const provider = new aws.Provider(
@@ -89,6 +169,7 @@ export class WebviewBundleRemoteProvider extends pulumi.ComponentResource {
     const bucket = new aws.s3.Bucket(
       'bucket',
       {
+        ...bucketArgs,
         bucket: bucketName,
         forceDestroy: bucketForceDestroy,
         tags: bucketTags,
@@ -102,7 +183,7 @@ export class WebviewBundleRemoteProvider extends pulumi.ComponentResource {
     const originAccessIdentity = new aws.cloudfront.OriginAccessIdentity(
       'origin_access_identity',
       {
-        comment: bucketName,
+        comment: originAccessIdentityComment,
       },
       { provider: usEast1Provider, parent: this }
     );
@@ -110,31 +191,34 @@ export class WebviewBundleRemoteProvider extends pulumi.ComponentResource {
       'bucket_policy',
       {
         bucket: bucket.id,
-        policy: pulumi.all([bucket.arn, originAccessIdentity.iamArn]).apply(([bucketArn, oaiArn]) =>
-          JSON.stringify({
-            Version: '2012-10-17',
-            Statement: [
-              {
-                Sid: 'AllowCloudfrontGetObject',
-                Effect: 'Allow',
-                Principal: {
-                  AWS: oaiArn,
+        policy: pulumi
+          .all([bucket.arn, originAccessIdentity.iamArn, bucketPolicyStatements])
+          .apply(([bucketArn, oaiArn, addedStatements]) =>
+            JSON.stringify({
+              Version: '2012-10-17',
+              Statement: [
+                {
+                  Sid: 'AllowCloudfrontGetObject',
+                  Effect: 'Allow',
+                  Principal: {
+                    AWS: oaiArn,
+                  },
+                  Action: 's3:GetObject',
+                  Resource: `${bucketArn}/*`,
                 },
-                Action: 's3:GetObject',
-                Resource: `${bucketArn}/*`,
-              },
-              {
-                Sid: 'AllowCloudfrontListBuckets',
-                Effect: 'Allow',
-                Principal: {
-                  AWS: oaiArn,
+                {
+                  Sid: 'AllowCloudfrontListBuckets',
+                  Effect: 'Allow',
+                  Principal: {
+                    AWS: oaiArn,
+                  },
+                  Action: 's3:ListBucket',
+                  Resource: bucketArn,
                 },
-                Action: 's3:ListBucket',
-                Resource: bucketArn,
-              },
-            ],
-          })
-        ),
+                ...addedStatements,
+              ],
+            })
+          ),
       },
       { provider, parent: this, dependsOn: [bucket] }
     );
@@ -157,6 +241,7 @@ export class WebviewBundleRemoteProvider extends pulumi.ComponentResource {
     const lambdaRole = new aws.iam.Role(
       'lambda_role',
       {
+        ...lambdaRoleArgs,
         name: lambdaRoleName,
         assumeRolePolicy: lambdaAssumeRolePolicy.json,
       },
@@ -179,6 +264,7 @@ export class WebviewBundleRemoteProvider extends pulumi.ComponentResource {
         ...(lambdaPolicyActions.length === 0
           ? []
           : [{ effect: 'Allow', actions: lambdaPolicyActions, resources: ['*'] }]),
+        ...lambdaPolicyStatements,
       ],
     });
 
@@ -194,25 +280,28 @@ export class WebviewBundleRemoteProvider extends pulumi.ComponentResource {
 
     const originRequestCode =
       lambdaOriginRequest?.code ??
-      getLambdaCode({
-        bucket: bucket.bucket,
-        region: region ?? aws.getRegionOutput({}, { provider, parent: this }).region,
-      });
+      (lambdaOriginRequest?.s3Bucket == null
+        ? getLambdaCode({
+            bucket: bucket.bucket,
+            region: region ?? aws.getRegionOutput({}, { provider, parent: this }).region,
+          })
+        : undefined);
 
     const lambdaOriginRequestFn = new aws.lambda.Function(
       'lambda_origin_request',
       {
+        ...override(
+          {
+            name: `${baseName}-lambda-origin-request`,
+            description: `${baseName} lambda origin request function`,
+            runtime: 'nodejs22.x',
+            handler: 'origin-request.handler',
+          },
+          lambdaOriginRequest
+        ),
         publish: true,
-        tags: lambdaOriginRequest?.tags,
-        name: lambdaOriginRequest?.name ?? `${baseName}-lambda-origin-request`,
-        description:
-          lambdaOriginRequest?.description ?? `${baseName} lambda origin request function`,
         role: lambdaRole.arn,
-        runtime: lambdaOriginRequest?.runtime ?? 'nodejs22.x',
-        timeout: lambdaOriginRequest?.timeout,
-        memorySize: lambdaOriginRequest?.memorySize,
         code: originRequestCode,
-        handler: lambdaOriginRequest?.handler ?? 'origin-request.handler',
       },
       {
         provider: usEast1Provider,
@@ -224,13 +313,17 @@ export class WebviewBundleRemoteProvider extends pulumi.ComponentResource {
     const cloudfrontDistribution = new aws.cloudfront.Distribution(
       'cloudfront_distribution',
       {
+        ...override(
+          { restrictions: { geoRestriction: { restrictionType: 'none' } } },
+          cloudfrontArgs
+        ),
         aliases: cloudfrontAliases,
         enabled: cloudfrontEnabled,
         httpVersion: cloudfrontHttpVersion,
         comment: cloudfrontComment,
         tags: cloudfrontTags,
         waitForDeployment: cloudfrontWaitForDeployment,
-        origins: [
+        origins: pulumi.output(cloudfrontArgs?.origins).apply((added = []) => [
           {
             domainName: bucket.bucketRegionalDomainName,
             originId: bucket.id,
@@ -238,40 +331,46 @@ export class WebviewBundleRemoteProvider extends pulumi.ComponentResource {
               originAccessIdentity: originAccessIdentity.cloudfrontAccessIdentityPath,
             },
           },
-        ],
-        restrictions: {
-          geoRestriction: {
-            restrictionType: 'none',
-          },
-        },
+          ...added,
+        ]),
         defaultCacheBehavior: {
-          allowedMethods: ['GET', 'HEAD', 'OPTIONS'],
-          cachedMethods: ['GET', 'HEAD'],
-          compress: true,
-          defaultTtl: 0,
-          maxTtl: 31536000,
-          minTtl: 0,
-          targetOriginId: bucket.id,
-          viewerProtocolPolicy: 'redirect-to-https',
-          forwardedValues: {
-            queryString: false,
-            headers: [
-              'wvb-update-protocol-version',
-              'wvb-runtime-version',
-              'wvb-update-channel',
-              'wvb-expect-signature',
-              'if-none-match',
-            ],
-            cookies: {
-              forward: 'none',
-            },
-          },
-          lambdaFunctionAssociations: [
+          ...override(
             {
-              eventType: 'origin-request',
-              lambdaArn: lambdaOriginRequestFn.qualifiedArn,
+              allowedMethods: ['GET', 'HEAD', 'OPTIONS'],
+              cachedMethods: ['GET', 'HEAD'],
+              compress: true,
+              defaultTtl: 0,
+              maxTtl: 31536000,
+              minTtl: 0,
+              viewerProtocolPolicy: 'redirect-to-https',
             },
-          ],
+            cloudfrontDefaultCacheBehavior
+          ),
+          targetOriginId: bucket.id,
+          cachePolicyId: undefined,
+          originRequestPolicyId: undefined,
+          forwardedValues: {
+            ...override(
+              { queryString: false, cookies: { forward: 'none' } },
+              cloudfrontDefaultCacheBehavior?.forwardedValues
+            ),
+            headers: pulumi
+              .output(cloudfrontDefaultCacheBehavior?.forwardedValues?.headers)
+              .apply(mergeCacheHeaders),
+          },
+          lambdaFunctionAssociations: pulumi
+            .output(cloudfrontDefaultCacheBehavior?.lambdaFunctionAssociations)
+            .apply((added = []) => {
+              if (added.some(({ eventType }) => eventType === 'origin-request')) {
+                throw new Error(
+                  'The origin request handler cannot be added. Use lambdaOriginRequest.code to replace it.'
+                );
+              }
+              return [
+                { eventType: 'origin-request', lambdaArn: lambdaOriginRequestFn.qualifiedArn },
+                ...added,
+              ];
+            }),
         },
         viewerCertificate: cloudfrontViewerCertificate,
       },

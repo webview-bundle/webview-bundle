@@ -6,7 +6,6 @@ export interface LocalRemoteParams {
   baseDir?: string;
   hostname?: string;
   port?: number;
-  silent?: boolean;
   logger?: Logger;
   colorEnabled?: boolean;
 }
@@ -18,7 +17,18 @@ export async function localRemote(params: LocalRemoteParams): Promise<LocalRemot
 
   const { webviewBundleServer } = await import('@wvb/remote-local/server');
 
-  const server = webviewBundleServer({ baseDir });
+  const server = webviewBundleServer({
+    baseDir,
+    onError: ({ error }) => {
+      logger?.error('Failed to handle a request: {error}', { error });
+    },
+    access: {
+      log: ({ context, status, duration }) => {
+        const { pathname } = new URL(context.req.url);
+        logger?.info(`${context.req.method} ${pathname} ${status} ${Math.round(duration)}ms`);
+      },
+    },
+  });
   const instance = server.serve({
     hostname,
     port,
