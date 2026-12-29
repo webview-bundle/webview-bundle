@@ -218,7 +218,7 @@ export class WebviewBundleRemote extends Construct {
       assetHashType: AssetHashType.CUSTOM,
       assetHash: createHash('sha256').update(code).digest('hex'),
       bundling: {
-        image: lambda.Runtime.NODEJS_22_X.bundlingImage,
+        image: lambda.Runtime.NODEJS_26_X.bundlingImage,
         local: {
           tryBundle(outputDir) {
             writeFileSync(path.join(outputDir, 'origin-request.mjs'), code);

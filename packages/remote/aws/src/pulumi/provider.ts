@@ -294,7 +294,7 @@ export class WebviewBundleRemoteProvider extends pulumi.ComponentResource {
           {
             name: `${baseName}-lambda-origin-request`,
             description: `${baseName} lambda origin request function`,
-            runtime: 'nodejs22.x',
+            runtime: 'nodejs26.x',
             handler: 'origin-request.handler',
           },
           lambdaOriginRequest
