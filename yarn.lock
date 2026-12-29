@@ -7355,16 +7355,16 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@types/node@npm:25.9.1":
-  version: 25.9.1
-  resolution: "@types/node@npm:25.9.1"
+"@types/node@npm:26.6.12":
+  version: 26.6.12
+  resolution: "@types/node@npm:26.6.12"
   dependencies:
-    undici-types: "npm:>=7.24.0 <7.24.7"
-  checksum: 10c0/9a04682842bebbcf21a1779dfeab9aa733d7bd7bbc0a0edb641ab3a9a3d43eac543225acf669c334f458f1956443ebc072bc3c72840c543b8b356cab5c82d456
+    undici-types: "npm:~8.9.0"
+  checksum: 10c0/b14bf7f9c70115e5fb5d908e59546ec1573a3f04b3df49d49f35e1f439871361e52f585c7e4cb1c4d49e4246aa06f6909bce2570b63803eee13ccfa555786d31
   languageName: node
   linkType: hard
 
-"@types/node@npm:^18.11.18":
+"@types/node@npm:^18.11.18, types-node-18@npm:@types/node@^18":
   version: 18.19.130
   resolution: "@types/node@npm:18.19.130"
   dependencies:
@@ -8034,7 +8034,7 @@ __metadata:
   resolution: "@wvb-playground/env@workspace:playground/tools/env"
   dependencies:
     "@types/node": "catalog:"
-    es-toolkit: "npm:^1.43.0"
+    es-toolkit: "npm:^1.53.1"
     zod: "npm:^4.6.7"
   bin:
     wvb-playground-env-setup-remote-info: ./bin/setup-remote-info.ts
@@ -8363,8 +8363,8 @@ __metadata:
     ci-info: "npm:^4.5.0"
     cli-progress: "npm:^3.12.0"
     clipanion: "npm:4.0.0-rc.4"
-    es-toolkit: "npm:^1.51.0"
-    hono: "npm:^4.13.16"
+    es-toolkit: "npm:^1.53.1"
+    hono: "npm:^4.13.26"
     kleur: "npm:^4.1.5"
     picomatch: "npm:^4.0.7"
     rolldown: "npm:1.5.0"
@@ -8375,6 +8375,11 @@ __metadata:
     typescript: "catalog:"
     vite: "npm:^8.1.7"
     vitest: "catalog:"
+  peerDependencies:
+    "@types/node": ">=18"
+  peerDependenciesMeta:
+    "@types/node":
+      optional: true
   bin:
     webview-bundle: ./dist/cli.mjs
     wvb: ./dist/cli.mjs
@@ -8392,6 +8397,11 @@ __metadata:
     typescript: "catalog:"
     vite: "npm:^8.1.7"
     vitest: "catalog:"
+  peerDependencies:
+    "@types/node": ">=18"
+  peerDependenciesMeta:
+    "@types/node":
+      optional: true
   languageName: unknown
   linkType: soft
 
@@ -8442,7 +8452,11 @@ __metadata:
     vite: "npm:^8.1.7"
     vitest: "catalog:"
   peerDependencies:
+    "@types/node": ">=18"
     electron: ">= 15"
+  peerDependenciesMeta:
+    "@types/node":
+      optional: true
   languageName: unknown
   linkType: soft
 
@@ -8539,13 +8553,15 @@ __metadata:
     "@wvb/node-win32-ia32-msvc": "workspace:*"
     "@wvb/node-win32-x64-msvc": "workspace:*"
     get-port: "npm:^7.1.0"
-    hono: "npm:^4.13.16"
+    hono: "npm:^4.13.26"
     tinyglobby: "npm:^0.2.14"
     tsdown: "catalog:"
     typescript: "catalog:"
     vite: "npm:^8.1.7"
     vitest: "catalog:"
     yargs: "npm:^18.0.0"
+  peerDependencies:
+    "@types/node": ">=18"
   dependenciesMeta:
     "@wvb/node-android-arm-eabi":
       optional: true
@@ -8570,6 +8586,9 @@ __metadata:
     "@wvb/node-win32-ia32-msvc":
       optional: true
     "@wvb/node-win32-x64-msvc":
+      optional: true
+  peerDependenciesMeta:
+    "@types/node":
       optional: true
   languageName: unknown
   linkType: soft
@@ -8671,7 +8690,7 @@ __metadata:
     "@types/write-file-atomic": "npm:^4.0.3"
     "@wvb/config": "workspace:*"
     "@wvb/remote-base": "workspace:*"
-    es-toolkit: "npm:^1.51.0"
+    es-toolkit: "npm:^1.53.1"
     hono: "npm:^4"
     tsdown: "catalog:"
     typescript: "catalog:"
@@ -8680,6 +8699,11 @@ __metadata:
     vitest: "catalog:"
     write-file-atomic: "npm:7.0.1"
     zod: "npm:^4.6.7"
+  peerDependencies:
+    "@types/node": ">=18"
+  peerDependenciesMeta:
+    "@types/node":
+      optional: true
   languageName: unknown
   linkType: soft
 
@@ -10337,7 +10361,7 @@ __metadata:
     "@clack/prompts": "npm:1.8.1"
     "@types/mustache": "npm:4.2.6"
     "@types/node": "catalog:"
-    es-toolkit: "npm:^1.51.0"
+    es-toolkit: "npm:^1.53.1"
     mri: "npm:1.2.0"
     mustache: "npm:4.2.0"
     tsdown: "catalog:"
@@ -11164,7 +11188,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"es-toolkit@npm:^1.37.1, es-toolkit@npm:^1.39.8, es-toolkit@npm:^1.43.0":
+"es-toolkit@npm:^1.39.8":
   version: 1.44.0
   resolution: "es-toolkit@npm:1.44.0"
   dependenciesMeta:
@@ -11176,9 +11200,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"es-toolkit@npm:^1.51.0":
-  version: 1.51.0
-  resolution: "es-toolkit@npm:1.51.0"
+"es-toolkit@npm:^1.53.1":
+  version: 1.53.1
+  resolution: "es-toolkit@npm:1.53.1"
   dependenciesMeta:
     "@trivago/prettier-plugin-sort-imports@4.3.0":
       unplugged: true
@@ -11186,7 +11210,7 @@ __metadata:
       unplugged: true
     vitepress-plugin-sandpack@1.1.4:
       unplugged: true
-  checksum: 10c0/ad519228a317a27b11144b582c1168c552143dd58ce4e62be50c185de48c69dea996f6ad6ebc518129ebd58c34da150c1a2134d4a3d7cdc75120c626e57ce7c4
+  checksum: 10c0/d91b1585acbc7768adbf8767b6c554c4112658fda9ccd5d244db5a853e9ee336dd1269422bc21ff63ec798d39c343b4dde5968c2a05c153163c5b91c2de5abcd
   languageName: node
   linkType: hard
 
@@ -12465,16 +12489,16 @@ __metadata:
   linkType: hard
 
 "hono@npm:^4":
-  version: 4.13.16
-  resolution: "hono@npm:4.13.16"
-  checksum: 10c0/8a06f1d49bb98fd38a2bc4d5c1f5410b4c5a9fbe2dff85fbad2191a1b55fde93b64b63b2deba97d3e241630aedd800c57d1f4dc539e5f93ece81809fa63cbed9
+  version: 4.13.26
+  resolution: "hono@npm:4.13.26"
+  checksum: 10c0/e9487f67d6d6f38561399ada36e804f6d35855f59adbf8aebe0621834da9769768959fbcbc2b948427e07647d3f0cc5d1eb62be173c7b6ff687bc295721f007d
   languageName: node
   linkType: hard
 
-"hono@npm:^4.13.16":
-  version: 4.13.18
-  resolution: "hono@npm:4.13.18"
-  checksum: 10c0/c04462570fe9dcdf820b633e6c22d33d414d7608abbed7daadd3ad7c594b2670b4790a16b613658e952367a12082a21f0b556d021c17ccbbc70758eefd80badc
+"hono@npm:^4.13.26":
+  version: 4.13.28
+  resolution: "hono@npm:4.13.28"
+  checksum: 10c0/68211bb7f50b5a1c6c168ffdcd82dfd30720b8c442fd1cc303c3adb35918e08f358abf0ceef7c29f1d3e71f61afd8677b61fbcaae8f8f49b4e38f17be55c0ca0
   languageName: node
   linkType: hard
 
@@ -12539,9 +12563,9 @@ __metadata:
   linkType: hard
 
 "http-cache-semantics@npm:^4.0.0, http-cache-semantics@npm:^4.1.0, http-cache-semantics@npm:^4.1.1":
-  version: 4.2.0
-  resolution: "http-cache-semantics@npm:4.2.0"
-  checksum: 10c0/45b66a945cf13ec2d1f29432277201313babf4a01d9e52f44b31ca923434083afeca03f18417f599c9ab3d0e7b618ceb21257542338b57c54b710463b4a53e37
+  version: 4.3.0
+  resolution: "http-cache-semantics@npm:4.3.0"
+  checksum: 10c0/b9668e271b4a99cba067bfa6f286b12eff1408a24e090ca16f0f5fa826ac07f67b4b8c7aa6e7458596d890683f3c172f647a00ca516a8f0158c80d7e4ebe0316
   languageName: node
   linkType: hard
 
@@ -17617,6 +17641,33 @@ __metadata:
   languageName: node
   linkType: hard
 
+"types-node-20@npm:@types/node@^20":
+  version: 20.19.43
+  resolution: "@types/node@npm:20.19.43"
+  dependencies:
+    undici-types: "npm:~6.21.0"
+  checksum: 10c0/9bcec3b5295bdd77ff0b44a528a69f7e22028c347507ba2c69be47ec84e30299f45043b222e9c86c510e138c9c53b2419dd5cd34920602a4a5a381c288075318
+  languageName: node
+  linkType: hard
+
+"types-node-22@npm:@types/node@^22":
+  version: 22.20.8
+  resolution: "@types/node@npm:22.20.8"
+  dependencies:
+    undici-types: "npm:~6.21.0"
+  checksum: 10c0/c94ee38f2611decd5389bfadf8198e021957cb4ff42256636b78289fc8816b5d51e7e8b30df4f685d7a415b68358736e372ca9c17551eb62687ee5dce60ca6c1
+  languageName: node
+  linkType: hard
+
+"types-node-24@npm:@types/node@^24":
+  version: 24.19.5
+  resolution: "@types/node@npm:24.19.5"
+  dependencies:
+    undici-types: "npm:>=7.24.0 <7.24.7"
+  checksum: 10c0/3f58465bcb7d413f0d1677a1d32b42a786e4649d02f0aeea185ba99b7cdfa881c1f491121ed05c57df1372249a26428a55d0f647fe60d6faacb394b659ce969a
+  languageName: node
+  linkType: hard
+
 "typescript@npm:5.6.1-rc":
   version: 5.6.1-rc
   resolution: "typescript@npm:5.6.1-rc"
@@ -17854,6 +17905,13 @@ __metadata:
   version: 7.16.0
   resolution: "undici-types@npm:7.16.0"
   checksum: 10c0/3033e2f2b5c9f1504bdc5934646cb54e37ecaca0f9249c983f7b1fc2e87c6d18399ebb05dc7fd5419e02b2e915f734d872a65da2e3eeed1813951c427d33cc9a
+  languageName: node
+  linkType: hard
+
+"undici-types@npm:~8.9.0":
+  version: 8.9.0
+  resolution: "undici-types@npm:8.9.0"
+  checksum: 10c0/51c712c20c087368f62c6fc0f2bc49fa76bfe5dec28ff01584bb677ff29b0622569783c02d43e151143808c48c0503f804093bd2c491b10f2a830138034cb451
   languageName: node
   linkType: hard
 
@@ -18760,7 +18818,7 @@ __metadata:
     ci-info: "npm:^4.2.0"
     clipanion: "npm:^4.0.0-rc.4"
     es-git: "npm:0.7.0"
-    es-toolkit: "npm:^1.37.1"
+    es-toolkit: "npm:^1.53.1"
     execa: "npm:^9.6.1"
     kleur: "npm:^4.1.5"
     micromatch: "npm:^4.0.8"
@@ -18770,6 +18828,10 @@ __metadata:
     tinyglobby: "npm:^0.2.14"
     typanion: "npm:^3.14.0"
     type-fest: "npm:^4.40.1"
+    types-node-18: "npm:@types/node@^18"
+    types-node-20: "npm:@types/node@^20"
+    types-node-22: "npm:@types/node@^22"
+    types-node-24: "npm:@types/node@^24"
     typescript: "catalog:"
     vite: "npm:^8.1.7"
     vitest: "catalog:"
