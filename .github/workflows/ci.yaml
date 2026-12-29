@@ -37,70 +37,70 @@ jobs:
             target: x86_64-apple-darwin
             build: |
               yarn workspaces foreach -At run build-napi --target x86_64-apple-darwin
-              yarn workspaces foreach -Apt --include='@wvb/*' run build
+              yarn workspaces foreach -Ap --topological-dev --include='@wvb/*' run build
           - host: macos-latest
             target: aarch64-apple-darwin
             build: |
               yarn workspaces foreach -At run build-napi --target aarch64-apple-darwin
-              yarn workspaces foreach -Apt --include='@wvb/*' run build
+              yarn workspaces foreach -Ap --topological-dev --include='@wvb/*' run build
           - host: windows-latest
             target: i686-pc-windows-msvc
             build_only: true
             build: |
               yarn workspaces foreach -At run build-napi --target i686-pc-windows-msvc
-              yarn workspaces foreach -Apt --include='@wvb/*' run build
+              yarn workspaces foreach -Ap --topological-dev --include='@wvb/*' run build
           - host: windows-latest
             target: x86_64-pc-windows-msvc
             build: |
               yarn workspaces foreach -At run build-napi --target x86_64-pc-windows-msvc
-              yarn workspaces foreach -Apt --include='@wvb/*' run build
+              yarn workspaces foreach -Ap --topological-dev --include='@wvb/*' run build
           - host: windows-latest
             target: aarch64-pc-windows-msvc
             build_only: true
             build: |
               yarn workspaces foreach -At run build-napi --target aarch64-pc-windows-msvc
-              yarn workspaces foreach -Apt --include='@wvb/*' run build
+              yarn workspaces foreach -Ap --topological-dev --include='@wvb/*' run build
           - host: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             build: |
               yarn workspaces foreach -At run build-napi --target x86_64-unknown-linux-gnu --use-napi-cross
-              yarn workspaces foreach -Apt --include='@wvb/*' run build
+              yarn workspaces foreach -Ap --topological-dev --include='@wvb/*' run build
           - host: ubuntu-latest
             target: x86_64-unknown-linux-musl
             build_only: true
             build: |
               yarn workspaces foreach -At run build-napi --target x86_64-unknown-linux-musl -x
-              yarn workspaces foreach -Apt --include='@wvb/*' run build
+              yarn workspaces foreach -Ap --topological-dev --include='@wvb/*' run build
           - host: ubuntu-latest
             target: aarch64-unknown-linux-gnu
             build_only: true
             build: |
               yarn workspaces foreach -At run build-napi --target aarch64-unknown-linux-gnu --use-napi-cross
-              yarn workspaces foreach -Apt --include='@wvb/*' run build
+              yarn workspaces foreach -Ap --topological-dev --include='@wvb/*' run build
           - host: ubuntu-latest
             target: aarch64-unknown-linux-musl
             build_only: true
             build: |
               yarn workspaces foreach -At run build-napi --target aarch64-unknown-linux-musl -x
-              yarn workspaces foreach -Apt --include='@wvb/*' run build
+              yarn workspaces foreach -Ap --topological-dev --include='@wvb/*' run build
           - host: ubuntu-latest
             target: armv7-unknown-linux-gnueabihf
             build_only: true
             build: |
               yarn workspaces foreach -At run build-napi --target armv7-unknown-linux-gnueabihf --use-napi-cross
-              yarn workspaces foreach -Apt --include='@wvb/*' run build
+              yarn workspaces foreach -Ap --topological-dev --include='@wvb/*' run build
           - host: ubuntu-latest
             target: aarch64-linux-android
             build_only: true
             build: |
               yarn workspaces foreach -At run build-napi --target aarch64-linux-android
-              yarn workspaces foreach -Apt --include='@wvb/*' run build
+              yarn workspaces foreach -Ap --topological-dev --include='@wvb/*' run build
           - host: ubuntu-latest
             target: armv7-linux-androideabi
             build_only: true
             build: |
               yarn workspaces foreach -At run build-napi --target armv7-linux-androideabi
-              yarn workspaces foreach -Apt --include='@wvb/*' run build
+              yarn workspaces foreach -Ap --topological-dev --include='@wvb/*' run build
     runs-on: ${{ matrix.settings.host }}
     env:
       DEBUG: "napi:*"
@@ -321,7 +321,7 @@ jobs:
           install_args: "deno"
       - run: yarn install --immutable
       - name: Run build
-        run: yarn workspaces foreach -Apt --include='@wvb/*' run build
+        run: yarn workspaces foreach -Ap --topological-dev --include='@wvb/*' run build
       - name: Run biome
         run: yarn biome check
       - name: Run typecheck
