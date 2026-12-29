@@ -67,6 +67,7 @@ export class BuildAndroidCommand extends Command {
 
     await runCommand('cargo', args, {
       cwd: ROOT_DIR,
+      env: { CARGO_PROFILE_RELEASE_DEBUG: 'line-tables-only' },
       prefix: `[buildJniLibs:${target}]`,
     });
 

@@ -416,7 +416,8 @@ jobs:
           SNAPSHOT_ID: ${{ needs.detect.outputs.snapshot_id }}
       - name: Install released ffi
         run: |
-          gh release download "$FFI_TAG" --pattern android.zip --dir packages/ffi/.output
+          gh release download "$FFI_TAG" --pattern android.zip \
+            --pattern android-symbols.zip --dir packages/ffi/.output
           mkdir -p packages/ffi/dist
           unzip -o packages/ffi/.output/android.zip -d packages/ffi/dist/android
         env:
