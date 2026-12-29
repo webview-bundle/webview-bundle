@@ -7355,16 +7355,16 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@types/node@npm:25.9.1":
-  version: 25.9.1
-  resolution: "@types/node@npm:25.9.1"
+"@types/node@npm:26.6.12":
+  version: 26.6.12
+  resolution: "@types/node@npm:26.6.12"
   dependencies:
-    undici-types: "npm:>=7.24.0 <7.24.7"
-  checksum: 10c0/9a04682842bebbcf21a1779dfeab9aa733d7bd7bbc0a0edb641ab3a9a3d43eac543225acf669c334f458f1956443ebc072bc3c72840c543b8b356cab5c82d456
+    undici-types: "npm:~8.9.0"
+  checksum: 10c0/b14bf7f9c70115e5fb5d908e59546ec1573a3f04b3df49d49f35e1f439871361e52f585c7e4cb1c4d49e4246aa06f6909bce2570b63803eee13ccfa555786d31
   languageName: node
   linkType: hard
 
-"@types/node@npm:^18.11.18":
+"@types/node@npm:^18.11.18, types-node-18@npm:@types/node@^18":
   version: 18.19.130
   resolution: "@types/node@npm:18.19.130"
   dependencies:
@@ -8375,6 +8375,11 @@ __metadata:
     typescript: "catalog:"
     vite: "npm:^8.1.7"
     vitest: "catalog:"
+  peerDependencies:
+    "@types/node": ">=18"
+  peerDependenciesMeta:
+    "@types/node":
+      optional: true
   bin:
     webview-bundle: ./dist/cli.mjs
     wvb: ./dist/cli.mjs
@@ -8392,6 +8397,11 @@ __metadata:
     typescript: "catalog:"
     vite: "npm:^8.1.7"
     vitest: "catalog:"
+  peerDependencies:
+    "@types/node": ">=18"
+  peerDependenciesMeta:
+    "@types/node":
+      optional: true
   languageName: unknown
   linkType: soft
 
@@ -8442,7 +8452,11 @@ __metadata:
     vite: "npm:^8.1.7"
     vitest: "catalog:"
   peerDependencies:
+    "@types/node": ">=18"
     electron: ">= 15"
+  peerDependenciesMeta:
+    "@types/node":
+      optional: true
   languageName: unknown
   linkType: soft
 
@@ -8546,6 +8560,8 @@ __metadata:
     vite: "npm:^8.1.7"
     vitest: "catalog:"
     yargs: "npm:^18.0.0"
+  peerDependencies:
+    "@types/node": ">=18"
   dependenciesMeta:
     "@wvb/node-android-arm-eabi":
       optional: true
@@ -8570,6 +8586,9 @@ __metadata:
     "@wvb/node-win32-ia32-msvc":
       optional: true
     "@wvb/node-win32-x64-msvc":
+      optional: true
+  peerDependenciesMeta:
+    "@types/node":
       optional: true
   languageName: unknown
   linkType: soft
@@ -8680,6 +8699,11 @@ __metadata:
     vitest: "catalog:"
     write-file-atomic: "npm:7.0.1"
     zod: "npm:^4.6.7"
+  peerDependencies:
+    "@types/node": ">=18"
+  peerDependenciesMeta:
+    "@types/node":
+      optional: true
   languageName: unknown
   linkType: soft
 
@@ -17617,6 +17641,33 @@ __metadata:
   languageName: node
   linkType: hard
 
+"types-node-20@npm:@types/node@^20":
+  version: 20.19.43
+  resolution: "@types/node@npm:20.19.43"
+  dependencies:
+    undici-types: "npm:~6.21.0"
+  checksum: 10c0/9bcec3b5295bdd77ff0b44a528a69f7e22028c347507ba2c69be47ec84e30299f45043b222e9c86c510e138c9c53b2419dd5cd34920602a4a5a381c288075318
+  languageName: node
+  linkType: hard
+
+"types-node-22@npm:@types/node@^22":
+  version: 22.20.8
+  resolution: "@types/node@npm:22.20.8"
+  dependencies:
+    undici-types: "npm:~6.21.0"
+  checksum: 10c0/c94ee38f2611decd5389bfadf8198e021957cb4ff42256636b78289fc8816b5d51e7e8b30df4f685d7a415b68358736e372ca9c17551eb62687ee5dce60ca6c1
+  languageName: node
+  linkType: hard
+
+"types-node-24@npm:@types/node@^24":
+  version: 24.19.5
+  resolution: "@types/node@npm:24.19.5"
+  dependencies:
+    undici-types: "npm:>=7.24.0 <7.24.7"
+  checksum: 10c0/3f58465bcb7d413f0d1677a1d32b42a786e4649d02f0aeea185ba99b7cdfa881c1f491121ed05c57df1372249a26428a55d0f647fe60d6faacb394b659ce969a
+  languageName: node
+  linkType: hard
+
 "typescript@npm:5.6.1-rc":
   version: 5.6.1-rc
   resolution: "typescript@npm:5.6.1-rc"
@@ -17854,6 +17905,13 @@ __metadata:
   version: 7.16.0
   resolution: "undici-types@npm:7.16.0"
   checksum: 10c0/3033e2f2b5c9f1504bdc5934646cb54e37ecaca0f9249c983f7b1fc2e87c6d18399ebb05dc7fd5419e02b2e915f734d872a65da2e3eeed1813951c427d33cc9a
+  languageName: node
+  linkType: hard
+
+"undici-types@npm:~8.9.0":
+  version: 8.9.0
+  resolution: "undici-types@npm:8.9.0"
+  checksum: 10c0/51c712c20c087368f62c6fc0f2bc49fa76bfe5dec28ff01584bb677ff29b0622569783c02d43e151143808c48c0503f804093bd2c491b10f2a830138034cb451
   languageName: node
   linkType: hard
 
@@ -18770,6 +18828,10 @@ __metadata:
     tinyglobby: "npm:^0.2.14"
     typanion: "npm:^3.14.0"
     type-fest: "npm:^4.40.1"
+    types-node-18: "npm:@types/node@^18"
+    types-node-20: "npm:@types/node@^20"
+    types-node-22: "npm:@types/node@^22"
+    types-node-24: "npm:@types/node@^24"
     typescript: "catalog:"
     vite: "npm:^8.1.7"
     vitest: "catalog:"

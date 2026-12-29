@@ -61,6 +61,14 @@
     "tinyglobby": "~0.2.17",
     "typanion": "^3.14.0"
   },
+  "peerDependencies": {
+    "@types/node": ">=18"
+  },
+  "peerDependenciesMeta": {
+    "@types/node": {
+      "optional": true
+    }
+  },
   "devDependencies": {
     "@fixture-kit/core": "^1.1.0",
     "@types/cli-progress": "^3",
