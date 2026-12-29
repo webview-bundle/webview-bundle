@@ -80,6 +80,43 @@ it('streams the bundle stored under the uploader key', async () => {
   expect(get).toHaveBeenCalledExactlyOnceWith('bundles/main/v1.wvb');
 });
 
+it('serves the rest of a bundle for a range request', async () => {
+  const head = vi
+    .fn()
+    .mockImplementation(async () => ({ size: 6, etag: 'bundle', httpEtag: '"bundle"' }));
+  const get = vi.fn().mockImplementation(async (_key, options) => ({
+    body: new Response(options == null ? 'bundle' : 'dle').body,
+    size: 6,
+    httpEtag: '"bundle"',
+    writeHttpMetadata: vi.fn(),
+  }));
+  const worker = webviewBundleWorker();
+  const request = (headers: Record<string, string>) =>
+    worker.request(
+      '/bundles/main/v1',
+      { headers },
+      { KV: { get: vi.fn() }, BUCKET: { get, head } }
+    );
+
+  const partial = await request({ range: 'bytes=3-', 'if-range': '"bundle"' });
+  expect(partial.status).toBe(206);
+  expect(partial.headers.get('content-range')).toBe('bytes 3-5/6');
+  expect(partial.headers.get('content-length')).toBe('3');
+  expect(await partial.text()).toBe('dle');
+  expect(get).toHaveBeenLastCalledWith('bundles/main/v1.wvb', {
+    range: { offset: 3, length: 3 },
+    onlyIf: { etagMatches: 'bundle' },
+  });
+
+  const changed = await request({ range: 'bytes=3-', 'if-range': '"old"' });
+  expect(changed.status).toBe(200);
+  expect(await changed.text()).toBe('bundle');
+
+  const outside = await request({ range: 'bytes=6-' });
+  expect(outside.status).toBe(416);
+  expect(outside.headers.get('content-range')).toBe('bytes */6');
+});
+
 it('returns 404 when a requested bundle does not exist', async () => {
   const worker = webviewBundleWorker();
   const response = await worker.request(

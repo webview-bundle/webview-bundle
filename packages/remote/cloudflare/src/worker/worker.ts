@@ -2,6 +2,7 @@ import type { KVNamespace, R2Bucket } from '@cloudflare/workers-types';
 import type { Current, Update } from '@wvb/remote-base';
 import { buildServer, type Config } from '@wvb/remote-base/server';
 import type { Hono } from 'hono';
+import { downloadRange } from './range.js';
 
 export interface WorkerBindings {
   KV: KVNamespace;
@@ -30,6 +31,16 @@ export function webviewBundleWorker(config: WorkerConfig = {}): WebviewBundleWor
       return update;
     },
     async download({ context, bundleName, version }) {
+      const key = `bundles/${bundleName}/${version}.wvb`;
+
+      const rangeHeader = context.req.header('range');
+      if (rangeHeader != null && context.req.method === 'GET') {
+        const response = await downloadRange(context.env.BUCKET, key, context.req.raw);
+        if (response != null) {
+          return response;
+        }
+      }
+
       const object = await context.env.BUCKET.get(`bundles/${bundleName}/${version}.wvb`);
       if (object == null) {
         return context.body(null, 404);
@@ -41,6 +52,7 @@ export function webviewBundleWorker(config: WorkerConfig = {}): WebviewBundleWor
       headers.set('content-type', 'application/webview-bundle');
       headers.set('content-length', String(object.size));
       headers.set('etag', object.httpEtag);
+      headers.set('accept-ranges', 'bytes');
 
       if (context.req.method === 'HEAD') {
         return new Response(null, { headers });
