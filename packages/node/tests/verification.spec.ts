@@ -3,6 +3,7 @@ import { randomBytes, webcrypto } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import process from 'node:process';
 import { makeIntegrity, signSignature } from '@wvb/config/remote';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -22,6 +23,9 @@ import { caught, errorCode } from './errors.js';
 import { buildBundleData, startUpdateServer, type UpdateServer } from './update-server.js';
 
 const { subtle } = webcrypto as unknown as Crypto;
+
+const [nodeMajor = 0, nodeMinor = 0] = process.versions.node.split('.').map(Number);
+const hasMlDsa = nodeMajor > 24 || (nodeMajor === 24 && nodeMinor >= 7);
 
 describe('integrity (compute / parse)', () => {
   it('computes the string core computes', () => {
@@ -185,7 +189,7 @@ describe('update signature verification (producer -> core)', () => {
   });
 
   // ML-DSA keys in every format WebCrypto exports, at every level.
-  it.each([
+  it.skipIf(!hasMlDsa).each([
     ['ML-DSA-44', 'ml-dsa-44'],
     ['ML-DSA-65', 'ml-dsa-65'],
     ['ML-DSA-87', 'ml-dsa-87'],

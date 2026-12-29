@@ -168,6 +168,12 @@ jobs:
         if: ${{ !matrix.settings.build_only }}
         run: yarn vitest run --config vitest.workspace.ts
         shell: bash
+      - name: Run test (Node.js 22)
+        if: ${{ matrix.settings.target == 'x86_64-unknown-linux-gnu' }}
+        run: mise exec node@22 -- node node_modules/vitest/vitest.mjs run --config vitest.workspace.ts
+      - name: Run test (Node.js 24)
+        if: ${{ matrix.settings.target == 'x86_64-unknown-linux-gnu' }}
+        run: mise exec node@24 -- node node_modules/vitest/vitest.mjs run --config vitest.workspace.ts
       - name: Build wvb-deno cdylib (for deno FFI tests)
         if: ${{ !matrix.settings.build_only }}
         run: cargo build -p wvb-deno --release
