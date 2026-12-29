@@ -7364,7 +7364,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@types/node@npm:^18.11.18":
+"@types/node@npm:^18.11.18, types-node-18@npm:@types/node@^18":
   version: 18.19.130
   resolution: "@types/node@npm:18.19.130"
   dependencies:
@@ -8375,6 +8375,11 @@ __metadata:
     typescript: "catalog:"
     vite: "npm:^8.1.7"
     vitest: "catalog:"
+  peerDependencies:
+    "@types/node": ">=18"
+  peerDependenciesMeta:
+    "@types/node":
+      optional: true
   bin:
     webview-bundle: ./dist/cli.mjs
     wvb: ./dist/cli.mjs
@@ -8392,6 +8397,11 @@ __metadata:
     typescript: "catalog:"
     vite: "npm:^8.1.7"
     vitest: "catalog:"
+  peerDependencies:
+    "@types/node": ">=18"
+  peerDependenciesMeta:
+    "@types/node":
+      optional: true
   languageName: unknown
   linkType: soft
 
@@ -8442,7 +8452,11 @@ __metadata:
     vite: "npm:^8.1.7"
     vitest: "catalog:"
   peerDependencies:
+    "@types/node": ">=18"
     electron: ">= 15"
+  peerDependenciesMeta:
+    "@types/node":
+      optional: true
   languageName: unknown
   linkType: soft
 
@@ -8546,6 +8560,8 @@ __metadata:
     vite: "npm:^8.1.7"
     vitest: "catalog:"
     yargs: "npm:^18.0.0"
+  peerDependencies:
+    "@types/node": ">=18"
   dependenciesMeta:
     "@wvb/node-android-arm-eabi":
       optional: true
@@ -8570,6 +8586,9 @@ __metadata:
     "@wvb/node-win32-ia32-msvc":
       optional: true
     "@wvb/node-win32-x64-msvc":
+      optional: true
+  peerDependenciesMeta:
+    "@types/node":
       optional: true
   languageName: unknown
   linkType: soft
@@ -8680,6 +8699,11 @@ __metadata:
     vitest: "catalog:"
     write-file-atomic: "npm:7.0.1"
     zod: "npm:^4.6.7"
+  peerDependencies:
+    "@types/node": ">=18"
+  peerDependenciesMeta:
+    "@types/node":
+      optional: true
   languageName: unknown
   linkType: soft
 
@@ -17617,6 +17641,33 @@ __metadata:
   languageName: node
   linkType: hard
 
+"types-node-20@npm:@types/node@^20":
+  version: 20.19.43
+  resolution: "@types/node@npm:20.19.43"
+  dependencies:
+    undici-types: "npm:~6.21.0"
+  checksum: 10c0/9bcec3b5295bdd77ff0b44a528a69f7e22028c347507ba2c69be47ec84e30299f45043b222e9c86c510e138c9c53b2419dd5cd34920602a4a5a381c288075318
+  languageName: node
+  linkType: hard
+
+"types-node-22@npm:@types/node@^22":
+  version: 22.20.8
+  resolution: "@types/node@npm:22.20.8"
+  dependencies:
+    undici-types: "npm:~6.21.0"
+  checksum: 10c0/c94ee38f2611decd5389bfadf8198e021957cb4ff42256636b78289fc8816b5d51e7e8b30df4f685d7a415b68358736e372ca9c17551eb62687ee5dce60ca6c1
+  languageName: node
+  linkType: hard
+
+"types-node-24@npm:@types/node@^24":
+  version: 24.19.5
+  resolution: "@types/node@npm:24.19.5"
+  dependencies:
+    undici-types: "npm:>=7.24.0 <7.24.7"
+  checksum: 10c0/3f58465bcb7d413f0d1677a1d32b42a786e4649d02f0aeea185ba99b7cdfa881c1f491121ed05c57df1372249a26428a55d0f647fe60d6faacb394b659ce969a
+  languageName: node
+  linkType: hard
+
 "typescript@npm:5.6.1-rc":
   version: 5.6.1-rc
   resolution: "typescript@npm:5.6.1-rc"
@@ -17826,6 +17877,13 @@ __metadata:
     "@quansync/fs": "npm:^1.0.0"
     quansync: "npm:^1.0.0"
   checksum: 10c0/9c9f745254aa8e267140430a432353d17ee87f625b0ea0668e189d88736828d117b66bd2dd41f1d48bd40d44d5b7c7d160e8b7996a60c8f484e2975ef73c7cb7
+  languageName: node
+  linkType: hard
+
+"undici-types@npm:>=7.24.0 <7.24.7":
+  version: 7.24.6
+  resolution: "undici-types@npm:7.24.6"
+  checksum: 10c0/d9cd8befb643ac904615c280a095ba4240531f6bb4a5e75a22a7483630ca8d3f1016d2ab6ace6ceda1f63b3a2db2fe037fafe121d6917a0187573aa548ff78ca
   languageName: node
   linkType: hard
 
@@ -18770,6 +18828,10 @@ __metadata:
     tinyglobby: "npm:^0.2.14"
     typanion: "npm:^3.14.0"
     type-fest: "npm:^4.40.1"
+    types-node-18: "npm:@types/node@^18"
+    types-node-20: "npm:@types/node@^20"
+    types-node-22: "npm:@types/node@^22"
+    types-node-24: "npm:@types/node@^24"
     typescript: "catalog:"
     vite: "npm:^8.1.7"
     vitest: "catalog:"
