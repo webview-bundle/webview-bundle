@@ -116,7 +116,7 @@ build-rs:
 
 # Build JS packages
 build-js:
-    yarn workspaces foreach -Apt --include='@wvb/*' run build
+    yarn workspaces foreach -Ap --topological-dev --include='@wvb/*' run build
 
 # Build FFI packages
 build-ffi:
