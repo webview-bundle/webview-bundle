@@ -9,6 +9,7 @@ const config: UserConfig = defineConfig({
     onlyBundle: false,
   },
   dts: true,
+  attw: { enabled: 'ci-only', profile: 'node16', level: 'error' },
   clean: true,
 });
 
