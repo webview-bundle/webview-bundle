@@ -1,5 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { webcrypto } from 'node:crypto';
+import process from 'node:process';
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { assert, describe, expect, it, vi } from 'vitest';
@@ -8,6 +9,9 @@ import { generateUpdateDataSignatures } from '../signature.js';
 import type { AccessContext, Config } from './config.js';
 import { Exception } from './exception.js';
 import { buildServer } from './factory.js';
+
+const [nodeMajor = 0, nodeMinor = 0] = process.versions.node.split('.').map(Number);
+const hasMlDsa = nodeMajor > 24 || (nodeMajor === 24 && nodeMinor >= 7);
 
 const UPDATE_HEADERS = {
   'wvb-update-protocol-version': '1',
@@ -24,7 +28,7 @@ function createServer(config: Partial<Config> = {}) {
 }
 
 describe('buildServer', () => {
-  it('should verifies signature which client expects', async () => {
+  it.skipIf(!hasMlDsa)('should verifies signature which client expects', async () => {
     const updateData: UpdateData = {
       bundles: [{ version: '1.0.0', name: 'app', metadata: { foo: 'bar' }, integrity: 'sha256-a' }],
       runtimeVersion: 1,
