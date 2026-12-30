@@ -45,7 +45,7 @@
     "artifacts": "node scripts/artifacts.ts",
     "build": "tsdown",
     "build-napi": "node scripts/build-napi.ts",
-    "prepack": "yarn build",
+    "prepack": "yarn build --no-attw",
     "typecheck": "tsc --noEmit"
   },
   "peerDependencies": {
