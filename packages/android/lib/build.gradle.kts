@@ -5,7 +5,6 @@ import javax.inject.Inject
 
 plugins {
     alias(libs.plugins.android.library)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.vanniktech.maven.publish)
     // Generates the API reference that fills the published -javadoc.jar, which
     // javadoc.io then hosts automatically from Maven Central.
@@ -80,6 +79,10 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Keep the @JavascriptInterface bridge methods in minified consumer apps.
         consumerProguardFiles("consumer-rules.pro")
+        // Defaults to our compileSdk, which would force apps to raise theirs.
+        aarMetadata {
+            minCompileSdk = 1
+        }
     }
 
     compileOptions {
@@ -95,10 +98,11 @@ android {
     }
 
     sourceSets.named("main") {
-        manifest.srcFile(rustlsDir.map { it.resolve("AndroidManifest.xml") })
-        res.srcDir(rustlsDir.map { it.resolve("res") })
-        kotlin.srcDir(ffiDir.resolve("kotlin"))
-        jniLibs.srcDir(ffiDir.resolve("jniLibs"))
+        // AGP does not accept providers here.
+        manifest.srcFile(rustlsDir.get().resolve("AndroidManifest.xml"))
+        res.directories += rustlsDir.get().resolve("res").path
+        kotlin.directories += ffiDir.resolve("kotlin").path
+        jniLibs.directories += ffiDir.resolve("jniLibs").path
     }
 
     kotlin {
