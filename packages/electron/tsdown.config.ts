@@ -6,6 +6,7 @@ const config: UserConfig = defineConfig({
   platform: 'node',
   target: 'node12',
   dts: true,
+  attw: { enabled: 'ci-only', profile: 'node16', level: 'error' },
   clean: true,
   shims: true,
 });

@@ -1,12 +1,16 @@
 import { Buffer } from 'node:buffer';
 import { webcrypto } from 'node:crypto';
+import process from 'node:process';
 import { assert, describe, expect, it } from 'vitest';
 import type { UpdateData } from '../schema.js';
 import { generateUpdateDataSignatures } from '../signature.js';
 import { buildServer } from './factory.js';
 
+const [nodeMajor = 0, nodeMinor = 0] = process.versions.node.split('.').map(Number);
+const hasMlDsa = nodeMajor > 24 || (nodeMajor === 24 && nodeMinor >= 7);
+
 describe('buildServer', () => {
-  it('should verifies signature which client expects', async () => {
+  it.skipIf(!hasMlDsa)('should verifies signature which client expects', async () => {
     const updateData: UpdateData = {
       bundles: [{ version: '1.0.0', name: 'app', metadata: { foo: 'bar' }, integrity: 'sha256-a' }],
       runtimeVersion: 1,

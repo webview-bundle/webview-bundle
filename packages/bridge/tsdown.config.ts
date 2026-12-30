@@ -6,6 +6,7 @@ const config: UserConfig = defineConfig({
   platform: 'neutral',
   target: ['node20', 'es2020'],
   dts: true,
+  attw: { enabled: 'ci-only', profile: 'node16', level: 'error' },
   clean: true,
   deps: {
     onlyBundle: false,

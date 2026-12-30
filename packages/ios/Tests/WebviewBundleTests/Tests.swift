@@ -32,6 +32,12 @@ import os
 
     func didFailWithError(_ error: any Swift.Error) { result = .failure(error) }
 
+    func receivedPart() async throws {
+      for _ in 0..<1000 where parts == 0 {
+        try await Task.sleep(nanoseconds: 10_000_000)
+      }
+    }
+
     /// Waits for the task to finish, rethrowing the error it failed with.
     func finished() async throws {
       for _ in 0..<1000 where result == nil {
@@ -142,6 +148,7 @@ struct WebviewBundleTests {
       task.onPart = { handler.webView(webView, stop: task) }
 
       handler.webView(webView, start: task)
+      try await task.receivedPart()
       try await Task.sleep(nanoseconds: 500_000_000)
 
       #expect(task.parts == 1)
