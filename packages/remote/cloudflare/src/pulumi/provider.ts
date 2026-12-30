@@ -6,6 +6,7 @@ import type { WorkersKvNamespaceArgs } from '@pulumi/cloudflare/workersKvNamespa
 import type { WorkerVersionArgs } from '@pulumi/cloudflare/workerVersion.js';
 import * as pulumi from '@pulumi/pulumi';
 import type { Optional } from './types.js';
+import { override } from './utils.js';
 import { getWorkerScript, type WorkerScriptConfig } from './worker.js';
 
 export interface WebviewBundleRemoteProviderConfig {
@@ -47,32 +48,20 @@ export class WebviewBundleRemoteProvider extends pulumi.ComponentResource {
 
     const bucket = new cloudflare.R2Bucket(
       'bucket',
-      {
-        accountId,
-        name: 'webview-bundle',
-        ...bucketArgs,
-      },
+      override({ accountId, name: 'webview-bundle' }, bucketArgs),
       { parent: this }
     );
     const bucketName = pulumi.output(bucket).apply(x => x.name);
 
     const kv = new cloudflare.WorkersKvNamespace(
       'kv',
-      {
-        accountId,
-        title: 'webview-bundle',
-        ...kvArgs,
-      },
+      override({ accountId, title: 'webview-bundle' }, kvArgs),
       { parent: this }
     );
 
     const worker = new cloudflare.Worker(
       'worker',
-      {
-        accountId,
-        name: 'webview-bundle',
-        ...workerArgs,
-      },
+      override({ accountId, name: 'webview-bundle' }, workerArgs),
       { parent: this, dependsOn: [bucket, kv] }
     );
     const workerName = pulumi.output(worker).apply(x => x.name);
@@ -93,30 +82,28 @@ export class WebviewBundleRemoteProvider extends pulumi.ComponentResource {
             },
           ]
         : workerVersionArgs.modules;
-    const workerBindings =
-      workerVersionArgs?.bindings == null
-        ? [
-            {
-              type: 'r2_bucket',
-              bucketName: bucketName,
-              name: 'BUCKET',
-            },
-            {
-              type: 'kv_namespace',
-              namespaceId: kv.id,
-              name: 'KV',
-            },
-          ]
-        : workerVersionArgs.bindings;
+    const workerBindings = pulumi
+      .all([workerVersionArgs?.bindings, bucketName, kv.id])
+      .apply(([added = [], bucketName, namespaceId]) => {
+        const required = [
+          { type: 'r2_bucket', bucketName, name: 'BUCKET' },
+          { type: 'kv_namespace', namespaceId, name: 'KV' },
+        ];
+        return [
+          ...required.filter(({ name }) => added.every(binding => binding.name !== name)),
+          ...added,
+        ];
+      });
+    const workerCompatibilityFlags = pulumi
+      .output(workerVersionArgs?.compatibilityFlags)
+      .apply((added = []) => [...new Set(['nodejs_compat', ...added])]);
 
     const workerVersion = new cloudflare.WorkerVersion(
       'worker_version',
       {
+        ...override({ accountId, compatibilityDate: '2026-01-01' }, workerVersionArgs),
         workerId: worker.id,
-        accountId,
-        compatibilityDate: '2026-01-01',
-        compatibilityFlags: ['nodejs_compat'],
-        ...workerVersionArgs,
+        compatibilityFlags: workerCompatibilityFlags,
         mainModule: workerMainModule,
         bindings: workerBindings,
         modules: workerModules,

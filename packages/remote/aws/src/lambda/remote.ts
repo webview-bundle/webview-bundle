@@ -37,7 +37,7 @@ export function webviewBundleRemote(config: WebviewBundleRemoteConfig): WebviewB
       request.uri = `/bundles/${params.bundleName}/${params.version}.wvb`;
 
       params.context.env.callback(null, request);
-      return params.context.body(null);
+      return undefined;
     },
   });
 
