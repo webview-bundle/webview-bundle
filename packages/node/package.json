@@ -48,6 +48,14 @@
     "prepack": "yarn build --no-attw",
     "typecheck": "tsc --noEmit"
   },
+  "peerDependencies": {
+    "@types/node": ">=18"
+  },
+  "peerDependenciesMeta": {
+    "@types/node": {
+      "optional": true
+    }
+  },
   "devDependencies": {
     "@hono/node-server": "2.1.6",
     "@napi-rs/cli": "3.1.5",

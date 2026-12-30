@@ -48,7 +48,13 @@
     "typecheck": "tsc --noEmit"
   },
   "peerDependencies": {
+    "@types/node": ">=18",
     "electron": ">= 15"
+  },
+  "peerDependenciesMeta": {
+    "@types/node": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@playwright/test": "1.61.1",

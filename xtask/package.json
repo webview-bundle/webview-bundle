@@ -19,13 +19,18 @@
     "semver": "^7",
     "supports-color": "^10.0.0",
     "tinyglobby": "^0.2.14",
-    "typanion": "^3.14.0"
+    "typanion": "^3.14.0",
+    "type-fest": "^4.40.1"
   },
   "devDependencies": {
     "@types/color-support": "^1",
     "@types/micromatch": "^4",
     "@types/node": "catalog:",
     "@types/semver": "^7",
+    "types-node-18": "npm:@types/node@^18",
+    "types-node-20": "npm:@types/node@^20",
+    "types-node-22": "npm:@types/node@^22",
+    "types-node-24": "npm:@types/node@^24",
     "typescript": "catalog:",
     "vite": "^8.1.7",
     "vitest": "catalog:"
