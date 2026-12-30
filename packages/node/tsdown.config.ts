@@ -8,6 +8,7 @@ const config: UserConfig = defineConfig({
   platform: 'node',
   target: 'node18',
   dts: true,
+  attw: { enabled: 'ci-only', profile: 'node16', level: 'error' },
   shims: true,
   outExtensions: ({ format }) =>
     format === 'es' ? { js: '.js', dts: '.d.ts' } : { js: '.cjs', dts: '.d.cts' },

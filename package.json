@@ -12,7 +12,7 @@
   ],
   "type": "module",
   "devDependencies": {
-    "@arethetypeswrong/cli": "0.18.2",
+    "@arethetypeswrong/core": "0.18.2",
     "@biomejs/biome": "2.5.15",
     "@taplo/cli": "0.7.0",
     "@yarnpkg/types": "^4.0.1",

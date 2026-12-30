@@ -505,13 +505,13 @@ jobs:
           git -C .ios-mirroring/repo config user.name "github-actions[bot]"
           git -C .ios-mirroring/repo config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           node ./xtask/cli.ts ios mirroring push --tree .ios-mirroring/tree --repo .ios-mirroring/repo \
-            --tag "MIRRORING_TAG" --source-sha "$GITHUB_SHA" ${{ github.event_name == 'workflow_dispatch' && '--tag-only' || '' }}
+            --tag "$MIRRORING_TAG" --source-sha "$GITHUB_SHA" ${{ github.event_name == 'workflow_dispatch' && '--tag-only' || '' }}
       - name: Create mirroring release
         if: github.event_name == 'push'
         run: |
-          gh release view "MIRRORING_TAG" --repo webview-bundle/webview-bundle-ios > /dev/null 2>&1 ||
-            gh release create "MIRRORING_TAG" --repo webview-bundle/webview-bundle-ios --verify-tag \
-              --title "webview-bundle-ios MIRRORING_TAG" \
+          gh release view "$MIRRORING_TAG" --repo webview-bundle/webview-bundle-ios > /dev/null 2>&1 ||
+            gh release create "$MIRRORING_TAG" --repo webview-bundle/webview-bundle-ios --verify-tag \
+              --title "webview-bundle-ios $MIRRORING_TAG" \
               --notes "See the [release notes](https://github.com/webview-bundle/webview-bundle/releases/tag/ios/${MIRRORING_TAG#v})."
         env:
           GH_TOKEN: ${{ steps.mirroring-token.outputs.token }}

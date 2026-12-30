@@ -42,13 +42,19 @@
     "./package.json": "./package.json"
   },
   "scripts": {
-    "prepack": "yarn build",
+    "prepack": "tsdown --no-attw && yarn install-node-bindings",
     "build": "tsdown && node scripts/install-node-bindings.ts",
     "install-node-bindings": "node scripts/install-node-bindings.ts",
     "typecheck": "tsc --noEmit"
   },
   "peerDependencies": {
+    "@types/node": ">=18",
     "electron": ">= 15"
+  },
+  "peerDependenciesMeta": {
+    "@types/node": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@playwright/test": "1.61.1",

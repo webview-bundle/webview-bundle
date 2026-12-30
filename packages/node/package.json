@@ -45,8 +45,16 @@
     "artifacts": "node scripts/artifacts.ts",
     "build": "tsdown",
     "build-napi": "node scripts/build-napi.ts",
-    "prepack": "yarn build",
+    "prepack": "yarn build --no-attw",
     "typecheck": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "@types/node": ">=18"
+  },
+  "peerDependenciesMeta": {
+    "@types/node": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@hono/node-server": "2.1.6",
@@ -54,7 +62,7 @@
     "@types/node": "catalog:",
     "@types/yargs": "^17.0.35",
     "get-port": "^7.1.0",
-    "hono": "^4.13.16",
+    "hono": "^4.13.26",
     "tinyglobby": "^0.2.14",
     "tsdown": "catalog:",
     "typescript": "catalog:",

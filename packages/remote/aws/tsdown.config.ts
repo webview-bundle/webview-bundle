@@ -12,6 +12,7 @@ export default defineConfig([
     platform: 'node',
     target: 'node22',
     dts: true,
+    attw: { enabled: 'ci-only', profile: 'node16', level: 'error' },
     clean: true,
     // Keep asset paths relative to each public entry point in both module formats.
     fixedExtension: true,

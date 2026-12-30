@@ -12,6 +12,7 @@ const config: UserConfig[] = defineConfig([
     entry: ['./src/index.ts', './src/api/index.ts'],
     format: ['esm', 'cjs'],
     dts: true,
+    attw: { enabled: 'ci-only', profile: 'node16', level: 'error' },
   },
   {
     ...shared,
