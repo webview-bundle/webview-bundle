@@ -34,7 +34,7 @@
     "./package.json": "./package.json"
   },
   "scripts": {
-    "prepack": "yarn build",
+    "prepack": "yarn build --no-attw",
     "build": "tsdown",
     "typecheck": "tsc --noEmit"
   },
@@ -54,6 +54,14 @@
     "supports-color": "^11.0.0",
     "tinyglobby": "~0.2.17",
     "typanion": "^3.14.0"
+  },
+  "peerDependencies": {
+    "@types/node": ">=18"
+  },
+  "peerDependenciesMeta": {
+    "@types/node": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@fixture-kit/core": "^1.1.0",

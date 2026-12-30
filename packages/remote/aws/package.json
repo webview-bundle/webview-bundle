@@ -33,7 +33,7 @@
     "./cdk": "./dist/cdk/index.mjs"
   },
   "scripts": {
-    "prepack": "yarn build",
+    "prepack": "yarn build --no-attw",
     "build": "tsdown",
     "typecheck": "tsc --noEmit"
   },

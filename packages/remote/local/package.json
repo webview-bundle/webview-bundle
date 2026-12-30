@@ -35,7 +35,7 @@
     "node": ">=22.12.0"
   },
   "scripts": {
-    "prepack": "yarn build",
+    "prepack": "yarn build --no-attw",
     "build": "tsdown",
     "typecheck": "tsc --noEmit"
   },
@@ -48,6 +48,14 @@
     "uuid": "^14.0.0",
     "write-file-atomic": "7.0.1",
     "zod": "^4.6.7"
+  },
+  "peerDependencies": {
+    "@types/node": ">=18"
+  },
+  "peerDependenciesMeta": {
+    "@types/node": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@types/node": "catalog:",

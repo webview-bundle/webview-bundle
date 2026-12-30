@@ -34,7 +34,7 @@
     "node": ">=22.12.0"
   },
   "scripts": {
-    "prepack": "yarn build",
+    "prepack": "yarn build --no-attw",
     "build": "tsdown",
     "typecheck": "tsc --noEmit"
   },

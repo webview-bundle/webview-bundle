@@ -12,6 +12,7 @@ export default defineConfig([
     platform: 'node',
     target: 'node22.12',
     dts: true,
+    attw: { enabled: 'ci-only', profile: 'esm-only', level: 'error' },
     clean: true,
     fixedExtension: true,
   },

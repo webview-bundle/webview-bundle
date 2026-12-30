@@ -9,6 +9,7 @@ const config: UserConfig = defineConfig({
     onlyBundle: false,
   },
   dts: true,
+  attw: { enabled: 'ci-only', profile: 'esm-only', level: 'error' },
   clean: true,
 });
 

@@ -12,6 +12,7 @@ const config: UserConfig[] = defineConfig([
     entry: ['./src/index.ts', './src/api/index.ts'],
     format: ['esm'],
     dts: true,
+    attw: { enabled: 'ci-only', profile: 'esm-only', level: 'error' },
   },
   {
     ...shared,
