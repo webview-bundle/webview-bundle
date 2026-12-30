@@ -138,6 +138,13 @@ dependencies {
     implementation(libs.androidx.webkit)
 }
 
+publishing.publications.withType<MavenPublication>().configureEach {
+    artifact(rootDir.resolve("../ffi/.output/android-symbols.zip")) {
+        classifier = "symbols"
+        extension = "zip"
+    }
+}
+
 mavenPublishing {
     configure(
         AndroidSingleVariantLibrary(

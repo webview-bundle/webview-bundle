@@ -1,7 +1,11 @@
 import { Buffer } from 'node:buffer';
 import { webcrypto } from 'node:crypto';
+import process from 'node:process';
 import { describe, expect, it } from 'vitest';
 import { getSignatureValue, signSignature } from './signature.js';
+
+const [nodeMajor = 0, nodeMinor = 0] = process.versions.node.split('.').map(Number);
+const hasMlDsa = nodeMajor > 24 || (nodeMajor === 24 && nodeMinor >= 7);
 
 describe('signSignature', () => {
   describe('ecdsa-secp256r1', () => {
@@ -297,7 +301,7 @@ describe('signSignature', () => {
     });
   });
 
-  describe('ml-dsa-44', () => {
+  describe.skipIf(!hasMlDsa)('ml-dsa-44', () => {
     it('signs with a pkcs8 private key', async () => {
       const message = Buffer.from('test message');
       // The DOM types have no ML-DSA overload; it generates a key pair.
@@ -372,7 +376,7 @@ describe('signSignature', () => {
     });
   });
 
-  describe('ml-dsa-65', () => {
+  describe.skipIf(!hasMlDsa)('ml-dsa-65', () => {
     it('signs with a pkcs8 private key', async () => {
       const message = Buffer.from('test message');
       // The DOM types have no ML-DSA overload; it generates a key pair.
@@ -447,7 +451,7 @@ describe('signSignature', () => {
     });
   });
 
-  describe('ml-dsa-87', () => {
+  describe.skipIf(!hasMlDsa)('ml-dsa-87', () => {
     it('signs with a pkcs8 private key', async () => {
       const message = Buffer.from('test message');
       // The DOM types have no ML-DSA overload; it generates a key pair.
@@ -521,6 +525,18 @@ describe('signSignature', () => {
       expect(verified).toBe(true);
     });
   });
+
+  it.skipIf(hasMlDsa).each(['ml-dsa-44', 'ml-dsa-65', 'ml-dsa-87'] as const)(
+    'rejects %s on a Node.js without ML-DSA',
+    async algorithm => {
+      await expect(
+        signSignature(
+          { algorithm, key: { format: 'raw-seed', data: Buffer.alloc(32) } },
+          Buffer.from('test message')
+        )
+      ).rejects.toThrow('needs Node.js 24.7.0 or later');
+    }
+  );
 });
 
 describe('signSignature with a sign function', () => {

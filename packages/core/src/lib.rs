@@ -185,6 +185,8 @@ pub mod source;
 #[cfg(feature = "testing")]
 /// Test fixtures and in-process remote server helpers.
 pub mod testing;
+#[cfg(any(feature = "protocol-proxy", feature = "remote"))]
+mod tls;
 #[cfg(feature = "updater")]
 /// Remote update download, installation, and rollback APIs.
 pub mod updater;

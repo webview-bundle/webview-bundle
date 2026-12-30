@@ -58,7 +58,12 @@ name = "electron-forge"
 
 [packages."packages/ffi"]
 name = "ffi"
-assets = [".output/android.zip", ".output/apple.zip", ".output/WebviewBundleFFI.xcframework.zip"]
+assets = [
+  ".output/android.zip",
+  ".output/android-symbols.zip",
+  ".output/apple.zip",
+  ".output/WebviewBundleFFI.xcframework.zip",
+]
 
 [packages."packages/ios"]
 name = "ios"

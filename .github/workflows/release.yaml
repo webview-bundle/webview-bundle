@@ -107,6 +107,12 @@ jobs:
         with:
           targets: ${{ matrix.settings.target }}
           cache-key: ${{ matrix.settings.target }}-cargo-${{ matrix.settings.host }}
+      - name: Setup NASM
+        if: ${{ matrix.settings.target == 'i686-pc-windows-msvc' }}
+        run: |
+          choco install nasm -y --no-progress
+          echo 'C:\Program Files\NASM' >> "$GITHUB_PATH"
+        shell: bash
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # 2.2.1
         if: ${{ contains(matrix.settings.target, 'musl') }}
         with:
@@ -169,7 +175,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # 7.0.2
         with:
           name: ffi-android
-          path: packages/ffi/.output/android.zip
+          path: |
+            packages/ffi/.output/android.zip
+            packages/ffi/.output/android-symbols.zip
           if-no-files-found: error
           overwrite: true
 
@@ -414,7 +422,8 @@ jobs:
           SNAPSHOT_ID: ${{ needs.detect.outputs.snapshot_id }}
       - name: Install released ffi
         run: |
-          gh release download "$FFI_TAG" --pattern android.zip --dir packages/ffi/.output
+          gh release download "$FFI_TAG" --pattern android.zip \
+            --pattern android-symbols.zip --dir packages/ffi/.output
           mkdir -p packages/ffi/dist
           unzip -o packages/ffi/.output/android.zip -d packages/ffi/dist/android
         env:
@@ -499,13 +508,13 @@ jobs:
           git -C .ios-mirroring/repo config user.name "github-actions[bot]"
           git -C .ios-mirroring/repo config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           node ./xtask/cli.ts ios mirroring push --tree .ios-mirroring/tree --repo .ios-mirroring/repo \
-            --tag "MIRRORING_TAG" --source-sha "$GITHUB_SHA" ${{ github.event_name == 'workflow_dispatch' && '--tag-only' || '' }}
+            --tag "$MIRRORING_TAG" --source-sha "$GITHUB_SHA" ${{ github.event_name == 'workflow_dispatch' && '--tag-only' || '' }}
       - name: Create mirroring release
         if: github.event_name == 'push'
         run: |
-          gh release view "MIRRORING_TAG" --repo webview-bundle/webview-bundle-ios > /dev/null 2>&1 ||
-            gh release create "MIRRORING_TAG" --repo webview-bundle/webview-bundle-ios --verify-tag \
-              --title "webview-bundle-ios MIRRORING_TAG" \
+          gh release view "$MIRRORING_TAG" --repo webview-bundle/webview-bundle-ios > /dev/null 2>&1 ||
+            gh release create "$MIRRORING_TAG" --repo webview-bundle/webview-bundle-ios --verify-tag \
+              --title "webview-bundle-ios $MIRRORING_TAG" \
               --notes "See the [release notes](https://github.com/webview-bundle/webview-bundle/releases/tag/ios/${MIRRORING_TAG#v})."
         env:
           GH_TOKEN: ${{ steps.mirroring-token.outputs.token }}

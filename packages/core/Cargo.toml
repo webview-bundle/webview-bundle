@@ -68,14 +68,21 @@ async = [
 full = ["runtime", "testing"]
 integrity = ["_serde", "sha2", "base64ct", "base64ct/alloc"]
 protocol = ["source", "dep:bytes", "dep:percent-encoding", "dep:http-range", "dep:getrandom"]
-protocol-proxy = ["protocol", "_reqwest", "dep:rustls", "reqwest/rustls-no-provider", "rustls/ring", "reqwest/charset"]
+protocol-proxy = [
+  "protocol",
+  "_reqwest",
+  "dep:rustls",
+  "reqwest/rustls-no-provider",
+  "rustls/aws_lc_rs",
+  "reqwest/charset",
+]
 remote = [
   "async",
   "_reqwest",
   "_serde",
   "dep:rustls",
   "reqwest/rustls-no-provider",
-  "rustls/ring",
+  "rustls/aws_lc_rs",
   "reqwest/json",
   "reqwest/stream",
   "tokio/macros",
