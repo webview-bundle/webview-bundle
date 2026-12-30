@@ -140,7 +140,7 @@ export class WebviewBundleRemote extends Construct {
       ...override(
         {
           stackId: `wvb-edge-${this.node.addr}`,
-          runtime: lambda.Runtime.NODEJS_22_X,
+          runtime: lambda.Runtime.NODEJS_26_X,
           handler: 'origin-request.handler',
           timeout: Duration.seconds(30),
           memorySize: 128,

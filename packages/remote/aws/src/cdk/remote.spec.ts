@@ -46,7 +46,7 @@ it('creates a private remote with a published Lambda version and isolated update
     },
   });
   template.hasResourceProperties('AWS::Lambda::Function', {
-    Runtime: 'nodejs22.x',
+    Runtime: 'nodejs26.x',
     Handler: 'origin-request.handler',
     Timeout: 30,
     Environment: Match.absent(),

@@ -56,7 +56,7 @@ it('creates a published edge Lambda and forwards update protocol headers', async
   const lambda = resources.find(resource => resource.type === 'aws:lambda/function:Function')!;
   expect(lambda.inputs).toMatchObject({
     publish: true,
-    runtime: 'nodejs22.x',
+    runtime: 'nodejs26.x',
     handler: 'origin-request.handler',
   });
   expect(lambda.inputs.environment).toBeUndefined();
