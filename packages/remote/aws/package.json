@@ -26,23 +26,11 @@
   "main": "./dist/index.mjs",
   "types": "./dist/index.d.mts",
   "exports": {
-    ".": {
-      "import": "./dist/index.mjs",
-      "require": "./dist/index.cjs"
-    },
+    ".": "./dist/index.mjs",
     "./package.json": "./package.json",
-    "./lambda": {
-      "import": "./dist/lambda/index.mjs",
-      "require": "./dist/lambda/index.cjs"
-    },
-    "./pulumi": {
-      "import": "./dist/pulumi/index.mjs",
-      "require": "./dist/pulumi/index.cjs"
-    },
-    "./cdk": {
-      "import": "./dist/cdk/index.mjs",
-      "require": "./dist/cdk/index.cjs"
-    }
+    "./lambda": "./dist/lambda/index.mjs",
+    "./pulumi": "./dist/pulumi/index.mjs",
+    "./cdk": "./dist/cdk/index.mjs"
   },
   "scripts": {
     "prepack": "yarn build --no-attw",
@@ -93,6 +81,6 @@
     "vitest": "catalog:"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=22.12.0"
   }
 }
