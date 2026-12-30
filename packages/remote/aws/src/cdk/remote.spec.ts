@@ -1,11 +1,26 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { App, CfnParameter, Duration, Stack } from 'aws-cdk-lib';
+import { App, CfnParameter, Duration, RemovalPolicy, Stack } from 'aws-cdk-lib';
 import { Match, Template } from 'aws-cdk-lib/assertions';
-import { HttpVersion, PriceClass } from 'aws-cdk-lib/aws-cloudfront';
+import {
+  AllowedMethods,
+  type BehaviorOptions,
+  CacheHeaderBehavior,
+  CachePolicy,
+  CacheQueryStringBehavior,
+  HttpVersion,
+  LambdaEdgeEventType,
+  OriginRequestPolicy,
+  PriceClass,
+  ResponseHeadersPolicy,
+  ViewerProtocolPolicy,
+} from 'aws-cdk-lib/aws-cloudfront';
+import { HttpOrigin } from 'aws-cdk-lib/aws-cloudfront-origins';
 import { ManagedPolicy, PolicyStatement, Role, ServicePrincipal } from 'aws-cdk-lib/aws-iam';
-import { Code, Runtime } from 'aws-cdk-lib/aws-lambda';
+import { Key } from 'aws-cdk-lib/aws-kms';
+import { Code, LoggingFormat, Runtime, Version } from 'aws-cdk-lib/aws-lambda';
+import { BlockPublicAccess, ObjectOwnership } from 'aws-cdk-lib/aws-s3';
 import { expect, it } from 'vitest';
 import { WebviewBundleRemote } from './index.js';
 
@@ -31,7 +46,7 @@ it('creates a private remote with a published Lambda version and isolated update
     },
   });
   template.hasResourceProperties('AWS::Lambda::Function', {
-    Runtime: 'nodejs22.x',
+    Runtime: 'nodejs26.x',
     Handler: 'origin-request.handler',
     Timeout: 30,
     Environment: Match.absent(),
@@ -324,4 +339,204 @@ it('uses custom code and a separately managed edge role without regional depende
     .filter(name => name.startsWith('asset.'))
     .filter(name => readdirSync(path.join(temporary.path, name)).includes('origin-request.mjs'));
   expect(handlerAssets).toHaveLength(0);
+});
+
+it('merges default behavior settings while keeping what the remote requires', () => {
+  using temporary = {
+    path: mkdtempSync(path.join(tmpdir(), 'wvb-cdk-')),
+    [Symbol.dispose]() {
+      rmSync(this.path, { recursive: true, force: true });
+    },
+  };
+  const app = new App({ outdir: temporary.path, autoSynth: false });
+  const stack = new Stack(app, 'Remote', { env: { account: '123456789012', region: 'us-east-1' } });
+  const defaultBehavior: BehaviorOptions = {
+    viewerProtocolPolicy: undefined,
+    allowedMethods: AllowedMethods.ALLOW_GET_HEAD,
+    compress: false,
+    responseHeadersPolicy: ResponseHeadersPolicy.SECURITY_HEADERS,
+    origin: new HttpOrigin('other.example.com'),
+    cachePolicy: CachePolicy.CACHING_DISABLED,
+    originRequestPolicy: OriginRequestPolicy.CORS_S3_ORIGIN,
+    edgeLambdas: [
+      {
+        eventType: LambdaEdgeEventType.VIEWER_RESPONSE,
+        functionVersion: Version.fromVersionArn(
+          stack,
+          'ViewerResponse',
+          'arn:aws:lambda:us-east-1:123456789012:function:viewer-response:1'
+        ),
+      },
+    ],
+  };
+  const remote = new WebviewBundleRemote(stack, 'Bundles', {
+    bucketName: 'my-wvb-bundles',
+    distributionProps: { defaultBehavior },
+  });
+  const template = Template.fromStack(stack);
+  const [cachePolicyId] = Object.keys(template.findResources('AWS::CloudFront::CachePolicy'));
+
+  template.hasResourceProperties('AWS::CloudFront::Distribution', {
+    DistributionConfig: Match.objectLike({
+      DefaultCacheBehavior: Match.objectLike({
+        ViewerProtocolPolicy: ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+        AllowedMethods: ['GET', 'HEAD'],
+        CachedMethods: ['GET', 'HEAD'],
+        Compress: false,
+        ResponseHeadersPolicyId: ResponseHeadersPolicy.SECURITY_HEADERS.responseHeadersPolicyId,
+        CachePolicyId: { Ref: cachePolicyId },
+        OriginRequestPolicyId: OriginRequestPolicy.CORS_S3_ORIGIN.originRequestPolicyId,
+        LambdaFunctionAssociations: [
+          Match.objectLike({ EventType: 'origin-request' }),
+          Match.objectLike({ EventType: 'viewer-response' }),
+        ],
+      }),
+      Origins: [
+        Match.objectLike({
+          DomainName: stack.resolve(remote.bucket.bucketRegionalDomainName),
+        }),
+      ],
+    }),
+  });
+});
+
+it('overrides bucket, Lambda version and cache policy defaults', () => {
+  using temporary = {
+    path: mkdtempSync(path.join(tmpdir(), 'wvb-cdk-')),
+    [Symbol.dispose]() {
+      rmSync(this.path, { recursive: true, force: true });
+    },
+  };
+  const app = new App({ outdir: temporary.path, autoSynth: false });
+  const stack = new Stack(app, 'Remote', {
+    env: { account: '123456789012', region: 'ap-northeast-2' },
+  });
+  new WebviewBundleRemote(stack, 'Bundles', {
+    bucketName: 'my-wvb-bundles',
+    bucketProps: {
+      blockPublicAccess: undefined,
+      objectOwnership: ObjectOwnership.BUCKET_OWNER_ENFORCED,
+      transferAcceleration: true,
+    },
+    originRequestProps: {
+      stackId: 'custom-edge-stack',
+      memorySize: undefined,
+      loggingFormat: LoggingFormat.JSON,
+      currentVersionOptions: { removalPolicy: RemovalPolicy.DESTROY },
+    },
+    cachePolicyProps: {
+      cachePolicyName: 'custom-cache-policy',
+      defaultTtl: Duration.seconds(30),
+      minTtl: undefined,
+      headerBehavior: CacheHeaderBehavior.allowList('X-App-Version', 'WVB-Runtime-Version'),
+      queryStringBehavior: CacheQueryStringBehavior.allowList('region'),
+      enableAcceptEncodingBrotli: false,
+    },
+  });
+  const assembly = app.synth();
+  const template = Template.fromStack(stack);
+
+  template.hasResourceProperties('AWS::S3::Bucket', {
+    PublicAccessBlockConfiguration: Match.objectLike({ BlockPublicPolicy: true }),
+    OwnershipControls: { Rules: [{ ObjectOwnership: 'BucketOwnerEnforced' }] },
+    AccelerateConfiguration: { AccelerationStatus: 'Enabled' },
+  });
+  template.hasResourceProperties('AWS::CloudFront::CachePolicy', {
+    CachePolicyConfig: Match.objectLike({
+      Name: 'custom-cache-policy',
+      MinTTL: 0,
+      DefaultTTL: 30,
+      MaxTTL: 31536000,
+      ParametersInCacheKeyAndForwardedToOrigin: Match.objectLike({
+        EnableAcceptEncodingBrotli: false,
+        EnableAcceptEncodingGzip: true,
+        HeadersConfig: {
+          HeaderBehavior: 'whitelist',
+          Headers: [
+            'wvb-update-protocol-version',
+            'wvb-runtime-version',
+            'wvb-update-channel',
+            'wvb-expect-signature',
+            'if-none-match',
+            'X-App-Version',
+          ],
+        },
+        QueryStringsConfig: { QueryStringBehavior: 'whitelist', QueryStrings: ['region'] },
+        CookiesConfig: { CookieBehavior: 'none' },
+      }),
+    }),
+  });
+  const edgeStack = assembly.stacks.find(artifact => artifact.stackName === 'custom-edge-stack');
+  const edgeTemplate = Template.fromJSON(edgeStack!.template);
+  edgeTemplate.hasResource('AWS::Lambda::Version', { DeletionPolicy: 'Delete' });
+  edgeTemplate.hasResourceProperties('AWS::Lambda::Function', {
+    MemorySize: 128,
+    LoggingConfig: { LogFormat: 'JSON' },
+  });
+});
+
+it('allows public access settings and a customer managed key to be configured', () => {
+  using temporary = {
+    path: mkdtempSync(path.join(tmpdir(), 'wvb-cdk-')),
+    [Symbol.dispose]() {
+      rmSync(this.path, { recursive: true, force: true });
+    },
+  };
+  const app = new App({ outdir: temporary.path, autoSynth: false });
+  const stack = new Stack(app, 'Remote', { env: { account: '123456789012', region: 'us-east-1' } });
+  const encryptionKey = new Key(stack, 'Key');
+  new WebviewBundleRemote(stack, 'Bundles', {
+    bucketName: 'my-wvb-bundles',
+    bucketProps: { encryptionKey, blockPublicAccess: BlockPublicAccess.BLOCK_ACLS_ONLY },
+  });
+  const template = Template.fromStack(stack);
+
+  template.hasResourceProperties('AWS::S3::Bucket', {
+    BucketEncryption: {
+      ServerSideEncryptionConfiguration: [
+        {
+          ServerSideEncryptionByDefault: {
+            KMSMasterKeyID: stack.resolve(encryptionKey.keyArn),
+            SSEAlgorithm: 'aws:kms',
+          },
+        },
+      ],
+    },
+    PublicAccessBlockConfiguration: { BlockPublicAcls: true, IgnorePublicAcls: true },
+  });
+});
+
+it('rejects settings which break the remote without failing the deployment', () => {
+  using temporary = {
+    path: mkdtempSync(path.join(tmpdir(), 'wvb-cdk-')),
+    [Symbol.dispose]() {
+      rmSync(this.path, { recursive: true, force: true });
+    },
+  };
+  const app = new App({ outdir: temporary.path, autoSynth: false });
+  const stack = new Stack(app, 'Remote', { env: { account: '123456789012', region: 'us-east-1' } });
+  const functionVersion = Version.fromVersionArn(
+    stack,
+    'OriginRequest',
+    'arn:aws:lambda:us-east-1:123456789012:function:origin-request:1'
+  );
+
+  expect(
+    () =>
+      new WebviewBundleRemote(stack, 'Host', {
+        bucketName: 'host-wvb-bundles',
+        cachePolicyProps: { headerBehavior: CacheHeaderBehavior.allowList('Host') },
+      })
+  ).toThrow('cannot be a cache header');
+  expect(
+    () =>
+      new WebviewBundleRemote(stack, 'Handler', {
+        bucketName: 'handler-wvb-bundles',
+        distributionProps: {
+          defaultBehavior: {
+            edgeLambdas: [{ eventType: LambdaEdgeEventType.ORIGIN_REQUEST, functionVersion }],
+          },
+        },
+      })
+  ).toThrow('origin request handler cannot be added');
 });

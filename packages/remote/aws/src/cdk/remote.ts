@@ -8,34 +8,72 @@ import * as iam from 'aws-cdk-lib/aws-iam';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import { Construct } from 'constructs';
+import { mergeCacheHeaders } from '../cache-headers.js';
 import { getOriginRequestHandleCodeFilePath } from '../lambda/code.js';
 import { generateOriginRequestHandlerCode } from '../lambda/index.js';
+import { override } from '../override.js';
+
+/**
+ * Settings of the default cache behavior, except for the origin and the cache policy. Use
+ * `cachePolicyProps` to configure the cache policy.
+ *
+ * - `edgeLambdas` are added to the origin request handler, which must stay the only one of its type.
+ * - `originRequestPolicy` must not forward the viewer `Host` header, or S3 rejects downloads.
+ */
+export type WebviewBundleRemoteDefaultBehavior = Omit<
+  cloudfront.BehaviorOptions,
+  'origin' | 'cachePolicy'
+>;
+
+/** Function settings, except for the ones which Lambda@Edge does not support. */
+export type WebviewBundleRemoteOriginRequestProps = Partial<
+  Omit<
+    cloudfront.experimental.EdgeFunctionProps,
+    | 'adotInstrumentation'
+    | 'allowAllIpv6Outbound'
+    | 'allowAllOutbound'
+    | 'allowPublicSubnet'
+    | 'architecture'
+    | 'deadLetterQueue'
+    | 'deadLetterQueueEnabled'
+    | 'deadLetterTopic'
+    | 'durableConfig'
+    | 'environment'
+    | 'environmentEncryption'
+    | 'ephemeralStorageSize'
+    | 'filesystem'
+    | 'insightsVersion'
+    | 'ipv6AllowedForDualStack'
+    | 'layers'
+    | 'paramsAndSecrets'
+    | 'profiling'
+    | 'profilingGroup'
+    | 'reservedConcurrentExecutions'
+    | 'securityGroups'
+    | 'snapStart'
+    | 'tenancyConfig'
+    | 'tracing'
+    | 'vpc'
+    | 'vpcSubnets'
+  >
+>;
 
 export interface WebviewBundleRemoteProps {
   /** A concrete, globally unique name, embedded in the Lambda bundle at synthesis time. */
   readonly bucketName: string;
-  /** Storage lifecycle and CORS settings for the private, S3-encrypted bucket. */
-  readonly bucketProps?: Pick<
-    s3.BucketProps,
-    'versioned' | 'removalPolicy' | 'autoDeleteObjects' | 'lifecycleRules' | 'cors'
-  > & { readonly tags?: Readonly<Record<string, string>> };
-  /** Lambda@Edge settings. Additional IAM statements are merged with the required S3 permissions. */
-  readonly originRequestProps?: Partial<
-    Pick<
-      cloudfront.experimental.EdgeFunctionProps,
-      | 'functionName'
-      | 'description'
-      | 'code'
-      | 'runtime'
-      | 'handler'
-      | 'timeout'
-      | 'memorySize'
-      | 'role'
-      | 'initialPolicy'
-    >
-  > & { readonly tags?: Readonly<Record<string, string>> };
-  /** Distribution settings; the remote controls its default behavior and origin-request handler. */
+  /** Bucket settings. The bucket is private, S3-encrypted and requires TLS by default. */
+  readonly bucketProps?: Omit<s3.BucketProps, 'bucketName' | 'bucketNamePrefix'> & {
+    readonly tags?: Readonly<Record<string, string>>;
+  };
+  /** Lambda@Edge settings. `initialPolicy` is added to the required S3 permissions. */
+  readonly originRequestProps?: WebviewBundleRemoteOriginRequestProps & {
+    readonly tags?: Readonly<Record<string, string>>;
+  };
+  /** Cache policy settings. `headerBehavior` is added to the headers required by the remote. */
+  readonly cachePolicyProps?: cloudfront.CachePolicyProps;
+  /** Distribution settings. `defaultBehavior` is merged with the behavior required by the remote. */
   readonly distributionProps?: Omit<cloudfront.DistributionProps, 'defaultBehavior'> & {
+    readonly defaultBehavior?: WebviewBundleRemoteDefaultBehavior;
     readonly tags?: Readonly<Record<string, string>>;
   };
 }
@@ -61,13 +99,31 @@ export class WebviewBundleRemote extends Construct {
 
     const { tags: bucketTags, ...bucketProps } = props.bucketProps ?? {};
     const { tags: originRequestTags, ...originRequestProps } = props.originRequestProps ?? {};
-    const { tags: distributionTags, ...distributionProps } = props.distributionProps ?? {};
+    const {
+      tags: distributionTags,
+      defaultBehavior,
+      ...distributionProps
+    } = props.distributionProps ?? {};
+    if (
+      defaultBehavior?.edgeLambdas?.some(
+        ({ eventType }) => eventType === cloudfront.LambdaEdgeEventType.ORIGIN_REQUEST
+      )
+    ) {
+      throw new Error(
+        'The origin request handler cannot be added. Use originRequestProps.code to replace it.'
+      );
+    }
 
     this.bucket = new s3.Bucket(this, 'Bucket', {
-      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
-      encryption: s3.BucketEncryption.S3_MANAGED,
-      enforceSSL: true,
-      ...bucketProps,
+      ...override(
+        {
+          blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+          encryption:
+            bucketProps.encryptionKey == null ? s3.BucketEncryption.S3_MANAGED : undefined,
+          enforceSSL: true,
+        },
+        bucketProps
+      ),
       bucketName: props.bucketName,
     });
     for (const [key, value] of Object.entries(bucketTags ?? {})) {
@@ -81,16 +137,21 @@ export class WebviewBundleRemote extends Construct {
       resource: props.bucketName,
     });
     this.originRequest = new cloudfront.experimental.EdgeFunction(this, 'OriginRequest', {
-      stackId: `wvb-edge-${this.node.addr}`,
-      functionName: originRequestProps.functionName,
-      description: originRequestProps.description,
-      runtime: originRequestProps.runtime ?? lambda.Runtime.NODEJS_22_X,
-      handler: originRequestProps.handler ?? 'origin-request.handler',
-      timeout: originRequestProps.timeout ?? Duration.seconds(30),
-      memorySize: originRequestProps.memorySize ?? 128,
-      role: originRequestProps.role,
+      ...override(
+        {
+          stackId: `wvb-edge-${this.node.addr}`,
+          runtime: lambda.Runtime.NODEJS_26_X,
+          handler: 'origin-request.handler',
+          timeout: Duration.seconds(30),
+          memorySize: 128,
+        },
+        originRequestProps
+      ),
       // Edge replicas outlive distribution updates; immediate version deletion can fail.
-      currentVersionOptions: { removalPolicy: RemovalPolicy.RETAIN },
+      currentVersionOptions: override(
+        { removalPolicy: RemovalPolicy.RETAIN },
+        originRequestProps.currentVersionOptions
+      ),
       code:
         originRequestProps.code ?? this.#createOriginRequestCode(props.bucketName, stack.region),
       initialPolicy: [
@@ -105,35 +166,42 @@ export class WebviewBundleRemote extends Construct {
     }
 
     const cachePolicy = new cloudfront.CachePolicy(this, 'CachePolicy', {
-      minTtl: Duration.seconds(0),
-      defaultTtl: Duration.seconds(0),
-      maxTtl: Duration.days(365),
-      cookieBehavior: cloudfront.CacheCookieBehavior.none(),
-      queryStringBehavior: cloudfront.CacheQueryStringBehavior.none(),
-      headerBehavior: cloudfront.CacheHeaderBehavior.allowList(
-        'wvb-update-protocol-version',
-        'wvb-runtime-version',
-        'wvb-update-channel',
-        'wvb-expect-signature',
-        'if-none-match'
+      ...override(
+        {
+          minTtl: Duration.seconds(0),
+          defaultTtl: Duration.seconds(0),
+          maxTtl: Duration.days(365),
+          enableAcceptEncodingGzip: true,
+          enableAcceptEncodingBrotli: true,
+          cookieBehavior: cloudfront.CacheCookieBehavior.none(),
+          queryStringBehavior: cloudfront.CacheQueryStringBehavior.none(),
+        },
+        props.cachePolicyProps
       ),
-      enableAcceptEncodingGzip: true,
-      enableAcceptEncodingBrotli: true,
+      headerBehavior: cloudfront.CacheHeaderBehavior.allowList(
+        ...mergeCacheHeaders(props.cachePolicyProps?.headerBehavior?.headers)
+      ),
     });
     this.distribution = new cloudfront.Distribution(this, 'Distribution', {
       ...distributionProps,
       defaultBehavior: {
+        ...override(
+          {
+            viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+            allowedMethods: cloudfront.AllowedMethods.ALLOW_GET_HEAD_OPTIONS,
+            cachedMethods: cloudfront.CachedMethods.CACHE_GET_HEAD,
+            compress: true,
+          },
+          defaultBehavior
+        ),
         origin: origins.S3BucketOrigin.withOriginAccessControl(this.bucket),
-        viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
-        allowedMethods: cloudfront.AllowedMethods.ALLOW_GET_HEAD_OPTIONS,
-        cachedMethods: cloudfront.CachedMethods.CACHE_GET_HEAD,
-        compress: true,
         cachePolicy,
         edgeLambdas: [
           {
             functionVersion: this.originRequest.currentVersion,
             eventType: cloudfront.LambdaEdgeEventType.ORIGIN_REQUEST,
           },
+          ...(defaultBehavior?.edgeLambdas ?? []),
         ],
       },
     });
@@ -150,7 +218,7 @@ export class WebviewBundleRemote extends Construct {
       assetHashType: AssetHashType.CUSTOM,
       assetHash: createHash('sha256').update(code).digest('hex'),
       bundling: {
-        image: lambda.Runtime.NODEJS_22_X.bundlingImage,
+        image: lambda.Runtime.NODEJS_26_X.bundlingImage,
         local: {
           tryBundle(outputDir) {
             writeFileSync(path.join(outputDir, 'origin-request.mjs'), code);

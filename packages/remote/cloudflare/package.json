@@ -50,12 +50,12 @@
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.975.0",
-    "@cloudflare/workers-types": "5.20261010.1",
+    "@cloudflare/workers-types": "^5.20261225.1",
     "@wvb/config": "workspace:*",
     "@wvb/remote-aws": "workspace:*",
     "@wvb/remote-base": "workspace:*",
-    "cloudflare": "^5.2.0",
-    "hono": "^4"
+    "cloudflare": "^7.5.0",
+    "hono": "^5"
   },
   "devDependencies": {
     "@pulumi/cloudflare": "^6.10.0",
