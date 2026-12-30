@@ -85,3 +85,47 @@ it('preserves explicitly supplied Worker modules', async () => {
   expect(version.inputs.mainModule).toBe('custom.mjs');
   expect(version.inputs.modules).toEqual(modules);
 });
+
+it('adds bindings and compatibility flags to the required ones', async () => {
+  const resources: pulumi.runtime.MockResourceArgs[] = [];
+  pulumi.runtime.setMocks(
+    {
+      newResource(args) {
+        resources.push(args);
+        return { id: args.name, state: args.inputs };
+      },
+      call: args => args.inputs,
+    },
+    'project',
+    'stack',
+    false
+  );
+  const remote = new WebviewBundleRemoteProvider('bindings', {
+    accountId: 'account',
+    bucket: { name: undefined },
+    workerVersion: {
+      compatibilityFlags: ['nodejs_compat', 'global_fetch_strictly_public'],
+      bindings: pulumi.output([
+        { type: 'secret_text', name: 'LOG_TOKEN', text: 'token' },
+        { type: 'kv_namespace', name: 'KV', namespaceId: 'existing' },
+      ]),
+    },
+  });
+  await new Promise<void>(resolve => {
+    remote.workerDeploymentId.apply(() => {
+      resolve();
+    });
+  });
+  const version = resources.find(
+    resource => resource.type === 'cloudflare:index/workerVersion:WorkerVersion'
+  )!;
+  expect(version.inputs.compatibilityFlags).toEqual([
+    'nodejs_compat',
+    'global_fetch_strictly_public',
+  ]);
+  expect(version.inputs.bindings).toEqual([
+    { type: 'r2_bucket', bucketName: 'webview-bundle', name: 'BUCKET' },
+    { type: 'secret_text', name: 'LOG_TOKEN', text: 'token' },
+    { type: 'kv_namespace', name: 'KV', namespaceId: 'existing' },
+  ]);
+});

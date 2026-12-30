@@ -67,9 +67,8 @@ export class BuildAndroidCommand extends Command {
 
     await runCommand('cargo', args, {
       cwd: ROOT_DIR,
-      env: { CARGO_PROFILE_RELEASE_DEBUG: 'line-tables-only' },
+      env: { CARGO_PROFILE_RELEASE_DEBUG: 'line-tables-only', AWS_LC_SYS_SMALL: '1' },
       prefix: `[buildJniLibs:${target}]`,
-      env: { AWS_LC_SYS_SMALL: '1' },
     });
 
     const libPath = path.join(getProfileTargetDir(profile, target), `lib${LIB_NAME}.so`);
