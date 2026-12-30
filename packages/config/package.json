@@ -26,15 +26,12 @@
   "main": "./dist/index.mjs",
   "types": "./dist/index.d.mts",
   "exports": {
-    ".": {
-      "import": "./dist/index.mjs",
-      "require": "./dist/index.cjs"
-    },
-    "./remote": {
-      "import": "./dist/remote/index.mjs",
-      "require": "./dist/remote/index.cjs"
-    },
+    ".": "./dist/index.mjs",
+    "./remote": "./dist/remote/index.mjs",
     "./package.json": "./package.json"
+  },
+  "engines": {
+    "node": ">=22.12.0"
   },
   "scripts": {
     "prepack": "yarn build --no-attw",

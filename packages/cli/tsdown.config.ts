@@ -2,7 +2,7 @@ import { defineConfig, type UserConfig } from 'tsdown';
 
 const shared = {
   platform: 'node',
-  target: 'node20',
+  target: 'node22.12',
   clean: false,
 } satisfies Partial<UserConfig>;
 
@@ -10,9 +10,9 @@ const config: UserConfig[] = defineConfig([
   {
     ...shared,
     entry: ['./src/index.ts', './src/api/index.ts'],
-    format: ['esm', 'cjs'],
+    format: ['esm'],
     dts: true,
-    attw: { enabled: 'ci-only', profile: 'node16', level: 'error' },
+    attw: { enabled: 'ci-only', profile: 'esm-only', level: 'error' },
   },
   {
     ...shared,

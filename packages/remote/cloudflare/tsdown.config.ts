@@ -3,13 +3,12 @@ import { defineConfig } from 'tsdown';
 export default defineConfig([
   {
     entry: ['./src/index.ts', './src/worker/index.ts', './src/pulumi/index.ts'],
-    format: ['esm', 'cjs'],
+    format: ['esm'],
     platform: 'node',
-    target: 'node22',
+    target: 'node22.12',
     dts: true,
-    attw: { enabled: 'ci-only', profile: 'node16', level: 'error' },
+    attw: { enabled: 'ci-only', profile: 'esm-only', level: 'error' },
     clean: true,
-    // Keep asset paths relative to each public entry point in both module formats.
     fixedExtension: true,
   },
   {
