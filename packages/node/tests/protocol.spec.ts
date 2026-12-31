@@ -431,6 +431,9 @@ describe('proxy protocol', () => {
           return resolve();
         }
         server.close(e => (e != null ? reject(e) : resolve()));
+        if ('closeAllConnections' in server) {
+          server.closeAllConnections();
+        }
       })
   );
 
