@@ -2,6 +2,7 @@ use crate::Config;
 use crate::config::ErrorResponse;
 use std::collections::HashMap;
 use std::sync::Arc;
+use tauri::plugin::PluginApi;
 use tauri::{AppHandle, Runtime, http};
 
 pub fn default_error_response(error: &crate::Error) -> http::Response<Vec<u8>> {
@@ -18,9 +19,10 @@ pub fn default_error_response(error: &crate::Error) -> http::Response<Vec<u8>> {
 
 pub fn init<R: Runtime>(
   app: &AppHandle<R>,
+  api: &PluginApi<R, ()>,
   config: Arc<Config<R>>,
 ) -> crate::Result<WebviewBundle<R>> {
-  let webview_bundle = WebviewBundle::init(app.clone(), config)?;
+  let webview_bundle = WebviewBundle::init(app.clone(), api, config)?;
   Ok(webview_bundle)
 }
 
@@ -39,15 +41,19 @@ pub struct WebviewBundle<R: Runtime> {
   updater: Option<Arc<wvb::updater::Updater>>,
   protocols: HashMap<String, RegisteredProtocol>,
   #[cfg(target_os = "android")]
-  builtin_extractor: Option<crate::android::AndroidBuiltinExtractor>,
+  builtin_extractor: Option<crate::android::AndroidBuiltinExtractor<R>>,
 }
 
 impl<R: Runtime> WebviewBundle<R> {
-  pub(crate) fn init(app: AppHandle<R>, config: Arc<Config<R>>) -> crate::Result<Self> {
+  pub(crate) fn init(
+    app: AppHandle<R>,
+    #[cfg_attr(not(target_os = "android"), allow(unused_variables))] api: &PluginApi<R, ()>,
+    config: Arc<Config<R>>,
+  ) -> crate::Result<Self> {
     let source = Arc::new(config.build_source(&app)?);
     #[cfg(target_os = "android")]
     let builtin_extractor = crate::android::AndroidBuiltinExtractor::new(
-      &app,
+      api,
       source.clone(),
       config.builtin_extract_options(),
     )?;
@@ -139,6 +145,6 @@ impl<R: Runtime> WebviewBundle<R> {
     else {
       return Ok(());
     };
-    extractor.ensure(&self._app, bundle_name).await
+    extractor.ensure(bundle_name).await
   }
 }
