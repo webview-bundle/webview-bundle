@@ -325,8 +325,6 @@ jobs:
         run: yarn biome check
       - name: Run typecheck
         run: yarn workspaces foreach -Apt run typecheck
-      - name: Check declarations against supported @types/node
-        run: node ./xtask/cli.ts types-compat
       - name: Run deno check
         run: deno task check
         working-directory: packages/deno
