@@ -2,15 +2,13 @@
 # https://docs.gradle.org/current/userguide/version_catalogs.html#sec::toml-dependencies-format
 
 [versions]
-android-gradle-plugin = "8.10.1"
+android-gradle-plugin = "9.0.1"
 androidx-annotation   = "1.8.1"
 androidx-webkit       = "1.12.1"
 dokka                 = "2.2.0"
 jna                   = "5.17.0"
 kotlin                = "2.3.21"
 kotlinx-coroutines    = "1.10.2"
-# 0.35.0 is the last release whose minimum AGP is 8.2.2 (works with our AGP
-# 8.10.1); 0.36.0+ require AGP 8.13.0. It targets the Central Portal by default.
 maven-publish         = "0.35.0"
 
 [libraries]
