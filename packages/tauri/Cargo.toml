@@ -19,12 +19,6 @@ wvb       = { workspace = true, features = ["runtime"] }
 [build-dependencies]
 tauri-plugin = { workspace = true, features = ["build"] }
 
-# Android ships builtin bundles as APK `asset://` resources that std::fs cannot
-# read, so they are extracted via the fs plugin (see src/android.rs).
-[target.'cfg(target_os = "android")'.dependencies]
-serde_json      = { workspace = true }
-tauri-plugin-fs = "2"
-
 [dev-dependencies]
 tauri = { workspace = true, features = ["test"] }
 tokio = { workspace = true, features = ["full"] }
