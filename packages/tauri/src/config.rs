@@ -527,6 +527,15 @@ impl<R: Runtime> Config<R> {
     self
   }
 
+  #[cfg(target_os = "android")]
+  pub(crate) fn builtin_extract_options(&self) -> crate::android::AndroidBuiltinExtractOptions {
+    self
+      .android
+      .as_ref()
+      .and_then(|x| x.builtin_extract.clone())
+      .unwrap_or_default()
+  }
+
   pub(crate) fn build_source(&self, app: &AppHandle<R>) -> crate::Result<wvb::source::Source> {
     let builtin_dir = if let Some(ref source) = self.source
       && let Some(ref dir) = source.builtin_dir
