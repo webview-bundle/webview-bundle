@@ -28,6 +28,9 @@ artifacts-merged/
 /.swiftpm
 .wvb/
 /.ios-mirroring
+/.terraform-mirroring
+*.terraform.lock.hcl
+.terraform/
 
 # AI
 .claude/

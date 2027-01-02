@@ -7,3 +7,13 @@ export const GITHUB_REPO = {
   owner: 'webview-bundle',
   name: 'webview-bundle',
 };
+
+export function getGitHubRepoUrl(host = 'https://github.com'): URL {
+  const path = `${GITHUB_REPO.owner}/${GITHUB_REPO.name}`;
+
+  if (!URL.canParse(path, host)) {
+    throw new Error('Invalid github repo url');
+  }
+
+  return new URL(path, host);
+}

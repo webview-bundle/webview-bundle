@@ -501,20 +501,85 @@ jobs:
           repository: webview-bundle/webview-bundle-ios
           token: ${{ steps.mirroring-token.outputs.token }}
           path: .ios-mirroring/repo
+          persist-credentials: false
           fetch-depth: '0'
           fetch-tags: 'true'
       - name: Push mirroring
         run: |
-          git -C .ios-mirroring/repo config user.name "github-actions[bot]"
-          git -C .ios-mirroring/repo config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           node ./xtask/cli.ts ios mirroring push --tree .ios-mirroring/tree --repo .ios-mirroring/repo \
             --tag "$MIRRORING_TAG" --source-sha "$GITHUB_SHA" ${{ github.event_name == 'workflow_dispatch' && '--tag-only' || '' }}
-      - name: Create mirroring release
-        if: github.event_name == 'push'
-        run: |
-          gh release view "$MIRRORING_TAG" --repo webview-bundle/webview-bundle-ios > /dev/null 2>&1 ||
-            gh release create "$MIRRORING_TAG" --repo webview-bundle/webview-bundle-ios --verify-tag \
-              --title "webview-bundle-ios $MIRRORING_TAG" \
-              --notes "See the [release notes](https://github.com/webview-bundle/webview-bundle/releases/tag/ios/${MIRRORING_TAG#v})."
         env:
-          GH_TOKEN: ${{ steps.mirroring-token.outputs.token }}
+          GITHUB_TOKEN: ${{ steps.mirroring-token.outputs.token }}
+
+  terraform-modules:
+    runs-on: ubuntu-latest
+    needs: [detect, release, snapshot]
+    if: >-
+      !cancelled() &&
+      (needs.snapshot.result == 'success' || needs.release.result == 'success')
+    permissions:
+      contents: read
+    outputs:
+      modules: ${{ steps.modules.outputs.modules }}
+    steps:
+      - name: Git checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # 7.0.1
+      - name: Setup Node.js
+        uses: ./.github/actions/node-setup
+      - run: yarn install --immutable
+      - name: Find modules
+        id: modules
+        run: |
+          modules=$(node ./xtask/cli.ts terraform modules)
+          echo "modules=$modules" >> "$GITHUB_OUTPUT"
+        env:
+          RELEASE_PACKAGES: ${{ needs.detect.outputs.release_packages }}
+          SNAPSHOT_ID: ${{ needs.detect.outputs.snapshot_id }}
+
+  mirroring-terraform:
+    name: mirroring-terraform (${{ matrix.module.path }})
+    runs-on: ubuntu-latest
+    needs: [detect, terraform-modules]
+    if: >-
+      !cancelled() &&
+      needs.terraform-modules.result == 'success' &&
+      needs.terraform-modules.outputs.modules != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        module: ${{ fromJSON(needs.terraform-modules.outputs.modules) }}
+    permissions:
+      contents: read
+    env:
+      MODULE_PATH: ${{ matrix.module.path }}
+      MODULE_REPOSITORY: ${{ matrix.module.repository }}
+    steps:
+      - name: Git checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # 7.0.1
+      - name: Setup Node.js
+        uses: ./.github/actions/node-setup
+      - name: Setup Terraform
+        uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # 5.6.1
+        with:
+          install_args: "terraform"
+      - run: yarn install --immutable
+      - name: Build mirroring
+        run: node ./xtask/cli.ts terraform mirroring build "$MODULE_PATH"
+      - name: Verify mirroring
+        run: |
+          cp -R ".terraform-mirroring/$MODULE_REPOSITORY" "$RUNNER_TEMP/verify"
+          terraform -chdir="$RUNNER_TEMP/verify" init -backend=false
+          terraform -chdir="$RUNNER_TEMP/verify" validate
+      - name: Create mirroring token
+        id: mirroring-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # 3.5.0
+        with:
+          client-id: ${{ secrets.WVB_GITHUB_APP_CLIENT_ID }}
+          private-key: ${{ secrets.WVB_GITHUB_APP_PRIVATE_KEY }}
+          owner: webview-bundle
+          repositories: ${{ matrix.module.repository }}
+      - name: Push mirroring
+        run: node ./xtask/cli.ts terraform mirroring push "$MODULE_PATH"
+        env:
+          SNAPSHOT_ID: ${{ needs.detect.outputs.snapshot_id }}
+          GITHUB_TOKEN: ${{ steps.mirroring-token.outputs.token }}
