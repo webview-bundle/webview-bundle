@@ -1,0 +1,20 @@
+{
+  "name": "wvb-playground-webview-updater",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "wvb-playground-build-webview",
+    "wvb:pack": "wvb-playground-each-version wvb pack",
+    "wvb:upload": "wvb-playground-each-version wvb upload",
+    "wvb:deploy": "wvb deploy && wvb-playground-wait-for-deployed"
+  },
+  "dependencies": {
+    "@wvb/bridge": "workspace:*"
+  },
+  "devDependencies": {
+    "@wvb/cli": "workspace:*",
+    "typescript": "catalog:",
+    "vite": "^8.1.7",
+    "wvb-playground-tools": "workspace:^"
+  }
+}

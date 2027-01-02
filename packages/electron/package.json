@@ -57,16 +57,11 @@
     }
   },
   "devDependencies": {
-    "@playwright/test": "1.61.1",
     "@types/node": "catalog:",
-    "@wvb-playground/testdriver": "0.0.1",
-    "@wvb-playground/webview-hacker-news": "0.2.0",
     "@wvb/node": "workspace:^",
     "electron": "^42.11.16",
-    "playwright-core": "1.61.1",
     "tsdown": "catalog:",
     "typescript": "catalog:",
-    "vite": "^8.1.7",
     "vitest": "catalog:"
   }
 }

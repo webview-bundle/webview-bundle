@@ -1,0 +1,39 @@
+{
+  "name": "wvb-playground-tools",
+  "private": true,
+  "type": "module",
+  "main": "./index.ts",
+  "bin": {
+    "wvb-playground-build-webview": "./bin/build-webview.ts",
+    "wvb-playground-each-version": "./bin/each-version.ts",
+    "wvb-playground-wait-for-deployed": "./bin/wait-for-deployed.ts",
+    "wvb-playground-write-remote-json": "./bin/write-remote-json.ts"
+  },
+  "exports": {
+    ".": "./index.ts",
+    "./cloudflare": "./cloudflare.ts",
+    "./pulumi": "./pulumi.ts",
+    "./run": "./run.ts",
+    "./stage": "./stage.ts"
+  },
+  "peerDependencies": {
+    "vite": "*"
+  },
+  "peerDependenciesMeta": {
+    "vite": {
+      "optional": true
+    }
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.975.0",
+    "@wvb/config": "workspace:*",
+    "@wvb/remote-aws": "workspace:*",
+    "@wvb/remote-cloudflare": "workspace:*",
+    "@wvb/remote-local": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vite": "^8.1.7"
+  }
+}

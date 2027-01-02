@@ -8,15 +8,7 @@ import { ROOT_DIR } from './consts.ts';
 const PACKAGE_DIR = path.join(ROOT_DIR, 'packages', 'ios');
 
 /** Files that only work inside this repository. */
-const EXCLUDES = [
-  'e2e-tests/**',
-  'e2e.config.ts',
-  'package.json',
-  'scripts/**',
-  'TestApp/**',
-  'tsconfig*.json',
-  'WebviewBundleFFI.xcframework',
-];
+const EXCLUDES = ['package.json', 'scripts/**', 'tsconfig*.json', 'WebviewBundleFFI.xcframework'];
 
 const REPO_URL = 'https://github.com/webview-bundle/webview-bundle';
 const XCFRAMEWORK_ZIP = 'WebviewBundleFFI.xcframework.zip';

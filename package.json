@@ -5,10 +5,7 @@
     "packages/**/*",
     "!packages/create-wvb/template-*/**",
     "xtask",
-    "playground/native/*",
-    "playground/remote/*",
-    "playground/tools/*",
-    "playground/webview/**/*"
+    "playground/**/*"
   ],
   "type": "module",
   "devDependencies": {

@@ -4,5 +4,5 @@
     "isolatedDeclarations": false,
     "types": ["node"]
   },
-  "include": ["scripts", "e2e-tests", "e2e.config.ts"]
+  "include": ["scripts"]
 }

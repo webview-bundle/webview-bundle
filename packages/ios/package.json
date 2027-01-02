@@ -6,16 +6,9 @@
   "scripts": {
     "symlink-xcframework": "node scripts/symlink-xcframework.ts",
     "build": "yarn symlink-xcframework && swift build",
-    "test": "yarn symlink-xcframework && swift test",
-    "testapp-wvb": "wvb pack TestApp/web --outfile=TestApp/bundles/testapp/1.0.0.wvb",
-    "testapp-build": "yarn symlink-xcframework && node scripts/build-testapp.ts",
-    "test-e2e": "e2e run"
+    "test": "yarn symlink-xcframework && swift test"
   },
   "devDependencies": {
-    "@e2e-dev/core": "0.26.1",
-    "@e2e-dev/mobile": "0.13.1",
-    "@types/node": "catalog:",
-    "@wvb/cli": "workspace:*",
-    "e2e": "0.26.1"
+    "@types/node": "catalog:"
   }
 }

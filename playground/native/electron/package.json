@@ -1,25 +1,23 @@
 {
-  "name": "@wvb-playground/native-electron",
+  "name": "wvb-playground-native-electron",
   "private": true,
   "type": "module",
   "main": "./dist/main.mjs",
   "scripts": {
-    "build": "vite build && vite build --config vite.preload.config.ts",
+    "build": "vite build && vite build --config vite.preload.config.ts && node scripts/package.ts",
     "start": "electron .",
-    "wvb-builtin": "wvb builtin",
-    "package": "yarn build && node package.ts"
+    "wvb:builtin": "wvb builtin && wvb-playground-write-remote-json .wvb/builtin/remote.json"
   },
   "dependencies": {
-    "@wvb/electron": "workspace:^"
+    "@wvb/electron": "workspace:*",
+    "electron": "42.11.16"
   },
   "devDependencies": {
-    "@electron/packager": "20.3.0",
-    "@playwright/test": "1.61.1",
+    "@electron/packager": "^20.3.1",
     "@types/node": "catalog:",
-    "@wvb-playground/env": "workspace:^",
-    "@wvb/cli": "workspace:^",
-    "electron": "^42.11.16",
+    "@wvb/cli": "workspace:*",
     "typescript": "catalog:",
-    "vite": "^8.1.7"
+    "vite": "^8.1.7",
+    "wvb-playground-tools": "workspace:^"
   }
 }

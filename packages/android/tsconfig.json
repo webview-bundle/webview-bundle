@@ -1,8 +1,0 @@
-{
-  "extends": "../../tsconfig.json",
-  "compilerOptions": {
-    "isolatedDeclarations": false,
-    "types": ["node"]
-  },
-  "include": ["e2e-tests", "e2e.config.ts"]
-}

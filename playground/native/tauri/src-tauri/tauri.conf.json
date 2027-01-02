@@ -1,23 +1,24 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "WvbTauri",
-  "version": "1.0.0",
+  "productName": "WebviewBundlePlayground",
+  "version": "0.0.0",
   "identifier": "dev.wvb.playground.tauri",
   "app": {
     "windows": [
       {
         "label": "main",
-        "title": "WVB Tauri",
+        "title": "Webview Bundle Playground",
         "width": 800,
         "height": 600,
-        "url": "bundle://testbed.wvb"
+        "url": "app://basic.wvb/"
       }
-    ],
-    "security": { "csp": null }
+    ]
   },
   "bundle": {
     "active": true,
-    "targets": ["dmg"],
-    "resources": { "../.wvb/bundles/": "bundles/" }
+    "resources": {
+      "../.wvb/builtin/bundles/": "bundles/"
+    },
+    "icon": ["icons/icon.png", "icons/icon.icns"]
   }
 }

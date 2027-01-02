@@ -106,8 +106,6 @@ jobs:
       DEBUG: "napi:*"
       MACOSX_DEPLOYMENT_TARGET: "10.13"
       CARGO_INCREMENTAL: "1"
-      electron_config_cache: ${{ github.workspace }}/.electron-cache
-      ELECTRON_CACHE: ${{ github.workspace }}/.electron-cache
       # Fix for ring crate cross-compilation on aarch64
       # See: https://github.com/briansmith/ring/issues/1789
       CFLAGS_aarch64_unknown_linux_gnu: ${{ matrix.settings.target == 'aarch64-unknown-linux-gnu' && '-D__ARM_ARCH=8' || '' }}
@@ -121,9 +119,6 @@ jobs:
         with:
           targets: ${{ matrix.settings.target }}
           cache-key: ${{ matrix.settings.target }}-cargo-${{ matrix.settings.host }}
-          cache-workspaces: |
-            . -> target
-            packages/tauri/e2e/fixtures/app/src-tauri -> target
       - name: Setup NASM
         if: ${{ matrix.settings.target == 'i686-pc-windows-msvc' }}
         run: |
@@ -135,18 +130,6 @@ jobs:
         uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # 5.6.1
         with:
           install_args: "deno"
-      - name: Setup tauri for linux
-        if: ${{ !matrix.settings.build_only && matrix.settings.host == 'ubuntu-latest' }}
-        uses: ./.github/actions/tauri-linux-setup
-      - name: Tauri web driver (Linux)
-        if: ${{ !matrix.settings.build_only && matrix.settings.host == 'ubuntu-latest' }}
-        # Ubuntu 26.04 renamed `webkit2gtk-driver` to `webkitgtk-webdriver`; fall back to the old
-        # name so older runner images keep working.
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y xvfb
-          sudo apt-get install -y webkitgtk-webdriver || sudo apt-get install -y webkit2gtk-driver
-          command -v WebKitWebDriver
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # 2.2.1
         if: ${{ contains(matrix.settings.target, 'musl') }}
         with:
@@ -158,14 +141,6 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         with:
           tool: cargo-zigbuild
-      - name: Cache Electron binaries
-        if: ${{ !matrix.settings.build_only }}
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ github.workspace }}/.electron-cache
-          key: electron-${{ runner.os }}-${{ matrix.settings.target }}-${{ hashFiles('yarn.lock') }}
-          restore-keys: |
-            electron-${{ runner.os }}-${{ matrix.settings.target }}-
       - run: yarn install --immutable
       - name: Run build
         run: ${{ matrix.settings.build }}
@@ -202,29 +177,6 @@ jobs:
         if: ${{ !matrix.settings.build_only }}
         run: deno task test
         working-directory: packages/deno
-        shell: bash
-      - name: Ensure Electron binary is installed
-        if: ${{ !matrix.settings.build_only }}
-        shell: bash
-        run: |
-          for attempt in 1 2 3; do
-            if node node_modules/electron/install.js; then
-              exit 0
-            fi
-            echo "::warning::Electron binary download failed (attempt ${attempt}/3), retrying in 15s"
-            sleep 15
-          done
-          echo "::error::Failed to install Electron binary after 3 attempts"
-          exit 1
-      - name: Install tauri-driver
-        if: ${{ !matrix.settings.build_only && matrix.settings.host == 'ubuntu-latest' }}
-        run: cargo install tauri-driver --locked --version 2.1.0
-      - name: Run e2e test with xvfb (Linux)
-        if: ${{ !matrix.settings.build_only && matrix.settings.host == 'ubuntu-latest' }}
-        run: xvfb-run -a --server-args="-screen 0 1280x1024x24" yarn vitest run --config vitest.e2e.workspace.ts
-      - name: Run e2e test
-        if: ${{ !matrix.settings.build_only && matrix.settings.host != 'ubuntu-latest' }}
-        run: yarn vitest run --config vitest.e2e.workspace.ts
         shell: bash
   size-report:
     needs: [test]

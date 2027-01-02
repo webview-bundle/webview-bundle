@@ -1,0 +1,8 @@
+{
+  "name": "wvb-playground",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "typescript": "catalog:"
+  }
+}

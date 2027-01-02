@@ -20,7 +20,6 @@ kotlinx-coroutines-core        = { module = "org.jetbrains.kotlinx:kotlinx-corou
 kotlinx-coroutines-android     = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "kotlinx-coroutines" }
 
 [plugins]
-android-application      = { id = "com.android.application", version.ref = "android-gradle-plugin" }
 android-library          = { id = "com.android.library", version.ref = "android-gradle-plugin" }
 dokka                    = { id = "org.jetbrains.dokka", version.ref = "dokka" }
 kotlin-android           = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }

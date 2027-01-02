@@ -1,15 +1,18 @@
 [package]
-name = "wvb-playground-tauri"
-version = "1.0.0"
 edition = "2024"
+name    = "wvb-playground-tauri"
 publish = false
+version = "0.0.0"
 
+# Keeps the app out of the root workspace, so that building that one does not build the app.
 [workspace]
 
 [build-dependencies]
-tauri-build = { version = "2.6.3", features = [] }
+tauri-build = "2"
 
 [dependencies]
-tauri = { version = "2.11.5", features = ["custom-protocol"] }
-serde_json = "1"
-wvb-tauri = { path = "../../../../packages/tauri" }
+serde                       = { version = "1", features = ["derive"] }
+serde_json                  = "1"
+tauri                       = "2"
+tauri-plugin-wdio-webdriver = { version = "2" }
+wvb-tauri                   = { path = "../../../../packages/tauri" }
