@@ -2,4 +2,5 @@
 deno  = "2.9.7"
 java  = "21"
 node  = "26.15.0"
+terraform = "1.17.3"
 tuist = "4.195.6"

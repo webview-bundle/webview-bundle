@@ -15,7 +15,9 @@ stateDiagram-v2
         state "build native targets" as ReleaseBuild
         state "yarn prp release" as PrpRelease
         state "publish-android" as ReleaseAndroid
-        state "mirror-ios" as ReleaseIos
+        state "mirroring-ios" as ReleaseIos
+        state "terraform-modules" as ReleaseTerraformModules
+        state "mirroring-terraform (per module)" as ReleaseTerraform
         state ReleaseFork <<fork>>
         state ReleaseJoin <<join>>
 
@@ -24,8 +26,11 @@ stateDiagram-v2
         PrpRelease --> ReleaseFork
         ReleaseFork --> ReleaseAndroid
         ReleaseFork --> ReleaseIos
+        ReleaseFork --> ReleaseTerraformModules
+        ReleaseTerraformModules --> ReleaseTerraform
         ReleaseAndroid --> ReleaseJoin
         ReleaseIos --> ReleaseJoin
+        ReleaseTerraform --> ReleaseJoin
         ReleaseJoin --> [*]
     }
 
@@ -33,7 +38,9 @@ stateDiagram-v2
         state "build native targets" as SnapshotBuild
         state "yarn prp snapshot" as PrpSnapshot
         state "publish-android" as SnapshotAndroid
-        state "mirror-ios" as SnapshotIos
+        state "mirroring-ios" as SnapshotIos
+        state "terraform-modules" as SnapshotTerraformModules
+        state "mirroring-terraform (per module)" as SnapshotTerraform
         state SnapshotFork <<fork>>
         state SnapshotJoin <<join>>
 
@@ -42,8 +49,11 @@ stateDiagram-v2
         PrpSnapshot --> SnapshotFork
         SnapshotFork --> SnapshotAndroid
         SnapshotFork --> SnapshotIos
+        SnapshotFork --> SnapshotTerraformModules
+        SnapshotTerraformModules --> SnapshotTerraform
         SnapshotAndroid --> SnapshotJoin
         SnapshotIos --> SnapshotJoin
+        SnapshotTerraform --> SnapshotJoin
         SnapshotJoin --> [*]
     }
 
@@ -78,6 +88,33 @@ a GitHub release, the workflow publishes the SDKs built on them:
 | | Published to | Release | Snapshot |
 |---|---|---|---|
 | `publish-android` | Maven Central | `<version>` | `<version>-<sha>-<yyyymmdd>-SNAPSHOT` |
-| `mirror-ios` | Tag on [webview-bundle-ios](https://github.com/webview-bundle/webview-bundle-ios) | `v<version>` | `v<version>-snapshot-<sha>-<yyyymmdd>` |
+| `mirroring-ios` | Tag on [webview-bundle-ios](https://github.com/webview-bundle/webview-bundle-ios) | `v<version>` | `v<version>-snapshot-<sha>-<yyyymmdd>` |
 
 `webview-bundle-ios` is generated from `packages/ios`. Do not commit to it by hand.
+
+## Terraform modules
+
+The Terraform registry requires one repository per module, so every `terraform` directory of a package
+is mirrored to `webview-bundle/terraform-<provider>-webview-bundle`. When the package is released, the
+workflow pushes its module with the tag `v<version>` and creates a GitHub release.
+
+A snapshot pushes every module, but only as the tag `v<version>-snapshot-<sha>-<yyyymmdd>`. To use one:
+
+```hcl
+module "webview_bundle_remote" {
+  source = "git::https://github.com/webview-bundle/terraform-aws-webview-bundle.git?ref=<tag>"
+}
+```
+
+```sh
+# Modules as JSON. RELEASE_PACKAGES, a JSON array of package paths, limits them to these packages.
+node ./xtask/cli.ts terraform modules
+# Builds the package and writes the mirror to .terraform-mirroring.
+node ./xtask/cli.ts terraform mirroring build packages/remote/aws/terraform
+# Clones the mirror, commits and pushes. Needs GITHUB_TOKEN without --dry-run.
+# SNAPSHOT_ID, such as "snapshot-76fbca6-20261213", pushes a snapshot tag instead.
+node ./xtask/cli.ts terraform mirroring push packages/remote/aws/terraform --dry-run
+```
+
+To add a module, create its public mirror repository and give the GitHub App access to it. The mirrors
+are generated. Do not commit to them by hand.

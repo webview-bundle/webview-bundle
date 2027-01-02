@@ -22,6 +22,12 @@ export default defineConfig([
     format: ['esm'],
     platform: 'node',
     target: 'node22',
+    copy: [
+      {
+        from: './dist/assets/origin-request.mjs',
+        to: './terraform/dist',
+      },
+    ],
     minify: false,
     dts: false,
     fixedExtension: true,
