@@ -2494,7 +2494,6 @@ checksum = "e3e0adef53c21f888deb4fa59fc59f7eb17404926ee8a6f59f5df0fd7f9f3272"
 dependencies = [
  "bitflags",
  "block2",
- "libc",
  "objc2",
  "objc2-core-foundation",
 ]
@@ -3955,30 +3954,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tauri-plugin-fs"
-version = "2.8.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4a1649dc7e9429b2f32164fb6614abff8bc10ed8802fa186cef72df4276eed20"
-dependencies = [
- "anyhow",
- "dunce",
- "glob",
- "log",
- "objc2-foundation",
- "percent-encoding",
- "schemars",
- "serde",
- "serde_json",
- "serde_repr",
- "tauri",
- "tauri-plugin",
- "tauri-utils",
- "thiserror 2.0.32",
- "toml",
- "url",
-]
-
-[[package]]
 name = "tauri-plugin-wdio-webdriver"
 version = "2.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5231,10 +5206,8 @@ dependencies = [
  "alloc-stdlib 0.2.2",
  "brotli-decompressor 5.0.1",
  "serde",
- "serde_json",
  "tauri",
  "tauri-plugin",
- "tauri-plugin-fs",
  "thiserror 2.0.32",
  "tracing",
  "wvb",
