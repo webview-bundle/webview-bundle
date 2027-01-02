@@ -1,6 +1,6 @@
 {
   "name": "@wvb/remote-cloudflare",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Webview Bundle remote configuration for Cloudflare",
   "homepage": "https://github.com/webview-bundle/webview-bundle",
   "bugs": {

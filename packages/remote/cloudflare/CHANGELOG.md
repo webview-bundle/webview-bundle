@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.4.0
+
+This release includes packages: [`@wvb/remote-cloudflare`](https://www.npmjs.com/package/@wvb/remote-cloudflare/v/0.4.0)
+
+Changes
+
+- chore(deps): bump the npm_and_yarn group across 2 directories with 15 updates (#308) (60c5340)
+- chore(deps): upgrade vitest to v5 (#286) (dd66b7e)
+- update dependencies: @wvb/config@0.4.0
+- update dependencies: @wvb/remote-aws@0.4.0
+- update dependencies: @wvb/remote-base@0.4.0
+
 ## cloudflare v0.3.0
 
 This release includes packages: [`@wvb/remote-cloudflare`](https://www.npmjs.com/package/@wvb/remote-cloudflare/v/0.3.0)

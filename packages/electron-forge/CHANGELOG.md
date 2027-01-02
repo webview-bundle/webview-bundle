@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.4.0
+
+This release includes packages: [`@wvb/electron-forge`](https://www.npmjs.com/package/@wvb/electron-forge/v/0.4.0)
+
+Changes
+
+- chore: update workspace protocol (#310) (80360de)
+- update dependencies: @wvb/cli@0.4.0
+- update dependencies: @wvb/config@0.4.0
+
 ## electron-forge v0.3.0
 
 This release includes packages: [`@wvb/electron-forge`](https://www.npmjs.com/package/@wvb/electron-forge/v/0.3.0)

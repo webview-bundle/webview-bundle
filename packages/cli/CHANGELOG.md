@@ -1,5 +1,31 @@
 # Changelog
 
+## v0.4.0
+
+This release includes packages: [`@wvb/cli`](https://www.npmjs.com/package/@wvb/cli/v/0.4.0)
+
+Changes
+
+- feat!: compression mode, respond http body with streaming (#327) (2b9b2ce)
+- chore(deps): bump the npm_and_yarn group across 2 directories with 15 updates (#308) (60c5340)
+- chore(deps): upgrade vitest to v5 (#286) (dd66b7e)
+- update dependencies: @wvb/config@0.4.0
+- update dependencies: wvb-node@0.4.0
+- update dependencies: @wvb/node@0.4.0
+- update dependencies: @wvb/node-android-arm-eabi@0.4.0
+- update dependencies: @wvb/node-android-arm64@0.4.0
+- update dependencies: @wvb/node-darwin-arm64@0.4.0
+- update dependencies: @wvb/node-darwin-x64@0.4.0
+- update dependencies: @wvb/node-linux-arm-gnueabihf@0.4.0
+- update dependencies: @wvb/node-linux-arm64-gnu@0.4.0
+- update dependencies: @wvb/node-linux-arm64-musl@0.4.0
+- update dependencies: @wvb/node-linux-x64-gnu@0.4.0
+- update dependencies: @wvb/node-linux-x64-musl@0.4.0
+- update dependencies: @wvb/node-win32-arm64-msvc@0.4.0
+- update dependencies: @wvb/node-win32-ia32-msvc@0.4.0
+- update dependencies: @wvb/node-win32-x64-msvc@0.4.0
+- update dependencies: @wvb/remote-local@0.4.0
+
 ## cli v0.3.0
 
 This release includes packages: [`@wvb/cli`](https://www.npmjs.com/package/@wvb/cli/v/0.3.0)

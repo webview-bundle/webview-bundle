@@ -1,6 +1,6 @@
 {
   "name": "@wvb/electron-builder",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "electron-builder integration for webview bundle",
   "homepage": "https://github.com/webview-bundle/webview-bundle",
   "bugs": {
