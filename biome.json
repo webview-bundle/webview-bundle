@@ -24,7 +24,8 @@
       "!**/routeTree.gen.ts",
       "!packages/deno/lib/bindings.ts",
       "!**/deno.json",
-      "!packages/create-wvb/template-*/**/*"
+      "!packages/create-wvb/template-*/**/*",
+      "!**/*.xcassets/**/*"
     ]
   },
   "formatter": {

@@ -1,15 +1,18 @@
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { bundleProtocol, webviewBundle } from '@wvb/electron';
 import { app, BrowserWindow } from 'electron';
 
+const builtinDir = app.isPackaged
+  ? process.resourcesPath
+  : path.join(import.meta.dirname, '..', '.wvb', 'builtin');
+const remote: { baseUrl: string } = JSON.parse(
+  readFileSync(path.join(builtinDir, 'remote.json'), 'utf8')
+);
+
 const wvb = webviewBundle({
-  source: app.isPackaged
-    ? undefined
-    : { builtinDir: path.join(import.meta.dirname, '..', '.wvb', 'builtin', 'bundles') },
-  updater: {
-    remote: { baseUrl: process.env.WVB_PLAYGROUND_REMOTE_BASE_URL! },
-    updateFilepath: path.join(app.getPath('userData'), 'update.json'),
-  },
+  source: { builtinDir: path.join(builtinDir, 'bundles') },
+  updater: { remote },
   protocols: [bundleProtocol('app')],
 });
 
@@ -24,7 +27,9 @@ async function bootstrap() {
       preload: path.join(import.meta.dirname, 'preload.cjs'),
     },
   });
-  await win.loadURL('app://testbed.wvb');
+  await win.loadURL('app://basic.wvb');
 }
+
+app.on('window-all-closed', () => app.quit());
 
 void bootstrap();

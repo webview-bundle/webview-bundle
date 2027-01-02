@@ -1,17 +1,18 @@
 {
-  "name": "@wvb-playground/remote-cloudflare-with-wrangler",
+  "name": "wvb-playground-remote-cloudflare-with-wrangler",
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
-    "deploy": "wrangler deploy",
-    "preview": "wrangler deploy --dry-run",
-    "types": "wrangler types"
+    "build": "wrangler deploy --dry-run --outdir dist",
+    "provision": "node scripts/provision.ts",
+    "cleanup": "node scripts/cleanup.ts"
   },
   "dependencies": {
-    "@wvb/remote-cloudflare": "workspace:^"
+    "@wvb/remote-cloudflare": "workspace:*",
+    "wvb-playground-tools": "workspace:^"
   },
   "devDependencies": {
+    "@types/node": "catalog:",
     "typescript": "catalog:",
     "wrangler": "4.149.0"
   }

@@ -1,4 +1,6 @@
 import { Buffer } from 'node:buffer';
+import { Readable } from 'node:stream';
+import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
 import type {
   BundleProtocolOptions,
   HttpMethod,
@@ -75,7 +77,7 @@ const DEFAULT_PRIVILEGES: Privileges = {
   allowServiceWorkers: true,
   supportFetchAPI: true,
   corsEnabled: true,
-  stream: false,
+  stream: true,
   codeCache: true,
 };
 
@@ -112,7 +114,7 @@ export async function registerProtocol(protocol: Protocol, source: Source): Prom
     });
   } else {
     // support for electron < 25
-    p.registerBufferProtocol(scheme, async (req, callback) => {
+    p.registerStreamProtocol(scheme, async (req, callback) => {
       const request = new Request(req.url, {
         method: req.method,
         headers: req.headers,
@@ -128,7 +130,7 @@ export async function registerProtocol(protocol: Protocol, source: Source): Prom
       callback({
         statusCode: response.status,
         headers: normalizeHeaders(response.headers),
-        data: Buffer.from(await response.arrayBuffer()),
+        data: Readable.from((response.body as NodeReadableStream | null) ?? []),
       });
     });
   }

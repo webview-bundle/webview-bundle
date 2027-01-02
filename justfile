@@ -42,7 +42,7 @@ setup-ffi:
     cargo binstall cargo-ndk -y
 
 # Test all files
-test: test-rs test-js test-mobile test-deno test-e2e
+test: test-rs test-js test-mobile test-deno
 
 # Test Rust files
 test-rs:
@@ -56,10 +56,6 @@ test-js: build-napi build-js
 test-mobile: build-ffi
     yarn workspace wvb-android run test
     yarn workspace wvb-ios run test
-
-# Test E2E
-test-e2e:
-    yarn vitest run --config vitest.e2e.workspace.ts
 
 # Test deno files
 [working-directory: 'packages/deno']
@@ -129,3 +125,7 @@ build-deno:
 # Run xtask
 xtask *ARGS:
     node ./xtask/cli.ts {{ ARGS }}
+
+# Run playground
+playground *ARGS:
+    node --env-file-if-exists=playground/.env ./xtask/cli.ts playground {{ ARGS }}

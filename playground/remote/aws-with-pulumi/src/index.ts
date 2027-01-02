@@ -1,19 +1,17 @@
-import * as aws from '@pulumi/aws';
 import * as pulumi from '@pulumi/pulumi';
 import { WvbRemoteProvider } from '@wvb/remote-aws/pulumi';
 
 const config = new pulumi.Config();
-export const region = aws.config.region ?? 'us-east-1';
+const name = config.require('name');
+
+export const region = new pulumi.Config('aws').require('region');
 
 const remote = new WvbRemoteProvider('remote', {
-  name: `wvb-playground-pulumi-${pulumi.getStack()}`,
+  name,
   region,
-  bucketName: config.require('bucketName'),
-  bucketForceDestroy: false,
-  lambdaOriginRequest: { timeout: 30, memorySize: 128 },
+  bucketName: name,
+  bucketForceDestroy: true,
 });
 
-export const bucketName = remote.bucketName;
-export const cloudfrontDistributionId = remote.cloudfrontDistributionId;
-export const endpoint = pulumi.interpolate`https://${remote.cloudfrontDistributionDomainName}`;
-export const lambdaOriginRequestArn = remote.lambdaOriginRequestArn;
+export const bucket = remote.bucketName;
+export const baseUrl = pulumi.interpolate`https://${remote.cloudfrontDistributionDomainName}`;

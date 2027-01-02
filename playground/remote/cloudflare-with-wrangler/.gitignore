@@ -1,4 +1,2 @@
 .wrangler/
-.dev.vars*
-worker-configuration.d.ts
-wrangler.jsonc
+/wrangler.generated.json

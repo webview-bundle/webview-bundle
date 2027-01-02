@@ -1,5 +1,5 @@
 {
-  "identifier": "main",
+  "identifier": "default",
   "windows": ["main"],
   "permissions": ["core:default", "wvb-tauri:default"]
 }

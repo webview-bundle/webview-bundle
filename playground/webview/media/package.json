@@ -1,0 +1,17 @@
+{
+  "name": "wvb-playground-webview-media",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "wvb-playground-build-webview",
+    "wvb:pack": "wvb-playground-each-version wvb pack",
+    "wvb:upload": "wvb-playground-each-version wvb upload",
+    "wvb:deploy": "wvb deploy && wvb-playground-wait-for-deployed"
+  },
+  "devDependencies": {
+    "@wvb/cli": "workspace:*",
+    "typescript": "catalog:",
+    "vite": "^8.1.7",
+    "wvb-playground-tools": "workspace:^"
+  }
+}

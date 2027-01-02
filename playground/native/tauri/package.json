@@ -1,16 +1,14 @@
 {
-  "name": "@wvb-playground/native-tauri",
+  "name": "wvb-playground-native-tauri",
   "private": true,
   "type": "module",
   "scripts": {
-    "setup": "wvb-playground-env-setup-remote-info",
-    "builtin": "wvb builtin --include testbed",
-    "dev": "tauri dev",
-    "build": "tauri build --bundles dmg"
+    "build": "cargo build --manifest-path src-tauri/Cargo.toml",
+    "start": "cargo run --manifest-path src-tauri/Cargo.toml",
+    "wvb:builtin": "wvb builtin && wvb-playground-write-remote-json .wvb/builtin/remote.json"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2.11.3",
-    "@wvb-playground/env": "workspace:^",
-    "@wvb/cli": "workspace:^"
+    "@wvb/cli": "workspace:*",
+    "wvb-playground-tools": "workspace:^"
   }
 }

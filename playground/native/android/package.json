@@ -1,15 +1,13 @@
 {
-  "name": "@wvb-playground/native-android",
+  "name": "wvb-playground-native-android",
   "private": true,
   "type": "module",
   "scripts": {
-    "setup": "cd app/src/main/assets && wvb-playground-env-setup-remote-info",
-    "builtin": "wvb builtin --android=./app --include=testbed",
-    "build": "./gradlew :app:assembleDebug",
-    "install:app": "./gradlew :app:installDebug"
+    "build": "yarn workspace wvb-android run build && ./gradlew :app:assembleDebug",
+    "wvb:builtin": "wvb builtin --android=./app && wvb-playground-write-remote-json app/src/main/assets/remote.json"
   },
   "devDependencies": {
-    "@wvb-playground/env": "workspace:^",
-    "@wvb/cli": "workspace:^"
+    "@wvb/cli": "workspace:*",
+    "wvb-playground-tools": "workspace:^"
   }
 }

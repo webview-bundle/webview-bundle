@@ -1,0 +1,17 @@
+{
+  "name": "wvb-playground-remote-local",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "provision": "node src/provision.ts",
+    "cleanup": "node src/cleanup.ts"
+  },
+  "dependencies": {
+    "@wvb/remote-local": "workspace:*",
+    "wvb-playground-tools": "workspace:^"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:"
+  }
+}
