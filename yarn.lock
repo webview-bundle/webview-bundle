@@ -18559,6 +18559,7 @@ __metadata:
     ci-info: "npm:^4.2.0"
     clipanion: "npm:^4.0.0-rc.4"
     es-git: "npm:0.8.0"
+    es-toolkit: "npm:^1.53.1"
     execa: "npm:^9.6.1"
     kleur: "npm:^4.1.5"
     micromatch: "npm:^4.0.8"
