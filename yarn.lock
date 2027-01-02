@@ -18488,12 +18488,6 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"wvb-core@workspace:packages/core":
-  version: 0.0.0-use.local
-  resolution: "wvb-core@workspace:packages/core"
-  languageName: unknown
-  linkType: soft
-
 "wvb-ffi@workspace:packages/ffi":
   version: 0.0.0-use.local
   resolution: "wvb-ffi@workspace:packages/ffi"
