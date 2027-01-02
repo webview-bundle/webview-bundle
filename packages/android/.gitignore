@@ -6,7 +6,6 @@ build
 
 # Ignore Kotlin plugin data
 .kotlin
-.e2e/
 .idea/
 local.properties
 

@@ -1,14 +1,20 @@
 {
-  "name": "@wvb-playground/remote-cloudflare-with-pulumi",
+  "name": "wvb-playground-remote-cloudflare-with-pulumi",
   "private": true,
   "type": "module",
-  "main": "./src/index.ts",
+  "main": "src/index.ts",
+  "scripts": {
+    "provision": "node scripts/provision.ts",
+    "cleanup": "node scripts/cleanup.ts"
+  },
   "dependencies": {
     "@pulumi/cloudflare": "^6.10.0",
-    "@pulumi/pulumi": "^3.237.0",
-    "@wvb/remote-cloudflare": "workspace:^"
+    "@pulumi/pulumi": "^3.263.0",
+    "@wvb/remote-cloudflare": "workspace:*",
+    "wvb-playground-tools": "workspace:^"
   },
   "devDependencies": {
+    "@types/node": "catalog:",
     "typescript": "6.0.3"
   }
 }

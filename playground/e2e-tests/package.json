@@ -1,0 +1,19 @@
+{
+  "name": "wvb-playground-e2e-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "e2e run"
+  },
+  "devDependencies": {
+    "@e2e-dev/core": "0.26.1",
+    "@e2e-dev/electron": "0.1.1",
+    "@e2e-dev/mobile": "0.13.1",
+    "@types/node": "catalog:",
+    "e2e": "0.26.1",
+    "electron": "42.11.16",
+    "typescript": "catalog:",
+    "webdriver": "10.3.0",
+    "wvb-playground-tools": "workspace:^"
+  }
+}

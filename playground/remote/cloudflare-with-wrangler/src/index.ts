@@ -1,3 +1,3 @@
-import { wvbWorker } from '@wvb/remote-cloudflare/worker';
+import { webviewBundleWorker } from '@wvb/remote-cloudflare/worker';
 
-export default wvbWorker();
+export default webviewBundleWorker();

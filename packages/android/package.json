@@ -5,16 +5,6 @@
   "type": "module",
   "scripts": {
     "build": "./gradlew :lib:assembleRelease",
-    "test": "./gradlew :lib:lintRelease :lib:testDebugUnitTest :lib:emulatorDebugAndroidTest",
-    "testapp-wvb": "wvb pack testapp/web --outfile=testapp/src/main/assets/bundles/testapp/1.0.0.wvb",
-    "testapp-build": "./gradlew :testapp:assembleDebug",
-    "test-e2e": "e2e run"
-  },
-  "devDependencies": {
-    "@e2e-dev/core": "0.26.1",
-    "@e2e-dev/mobile": "0.13.1",
-    "@types/node": "catalog:",
-    "@wvb/cli": "workspace:*",
-    "e2e": "0.26.1"
+    "test": "./gradlew :lib:lintRelease :lib:testDebugUnitTest :lib:emulatorDebugAndroidTest"
   }
 }

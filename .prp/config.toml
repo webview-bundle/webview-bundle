@@ -16,7 +16,7 @@ fixed = [["packages/ffi", "packages/android", "packages/ios"]]
 # Names follow the existing release tags, such as `core/0.3.0` and `base/0.3.0`.
 [packages."packages/android"]
 name = "android"
-changes_ignore = ["**/*.md", "e2e/**", "testapp/**"]
+changes_ignore = ["**/*.md"]
 
 [packages."packages/bridge"]
 name = "bridge"
@@ -67,7 +67,7 @@ assets = [
 
 [packages."packages/ios"]
 name = "ios"
-changes_ignore = ["**/*.md", "e2e/**", "TestApp/**"]
+changes_ignore = ["**/*.md"]
 
 [packages."packages/node"]
 name = "node"

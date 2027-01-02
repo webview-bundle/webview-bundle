@@ -1,10 +1,3 @@
-import { defineConfig } from '@wvb/cli';
-import { loadEnv } from '@wvb-playground/env';
+import { playgroundNativeWvbConfig } from 'wvb-playground-tools';
 
-const env = loadEnv();
-
-export default defineConfig({
-  remote: {
-    baseUrl: env.remote.baseUrl,
-  },
-});
+export default playgroundNativeWvbConfig();

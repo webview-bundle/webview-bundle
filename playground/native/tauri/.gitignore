@@ -1,3 +1,2 @@
-/src-tauri/target/
-/src-tauri/gen/
-remote.json
+src-tauri/target/
+src-tauri/gen/

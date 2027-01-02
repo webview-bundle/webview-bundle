@@ -32,15 +32,7 @@ export class IosMirroringBuildCommand extends Command {
     const outDir = path.resolve(this.out);
 
     const files = await copyPackage(path.join(ROOT_DIR, 'packages', 'ios'), outDir, {
-      excludes: [
-        'e2e-tests/**',
-        'e2e.config.ts',
-        'package.json',
-        'scripts/**',
-        'TestApp/**',
-        'tsconfig*.json',
-        'WebviewBundle.xcframework',
-      ],
+      excludes: ['package.json', 'scripts/**', 'tsconfig*.json', 'WebviewBundle.xcframework'],
     });
     await this.#rewritePackageSwift(path.join(outDir, 'Package.swift'), this.ffiTag, ffiChecksum);
 

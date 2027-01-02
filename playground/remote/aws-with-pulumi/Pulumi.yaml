@@ -1,4 +1,4 @@
-name: wvb-playground-aws-pulumi
+name: wvb-playground-aws
 description: S3, CloudFront, and Lambda@Edge remote for the Webview Bundle playground
 runtime:
   name: nodejs

@@ -1,15 +1,14 @@
 {
-  "name": "@wvb-playground/native-ios",
+  "name": "wvb-playground-native-ios",
   "private": true,
   "type": "module",
   "scripts": {
-    "builtin": "wvb builtin --ios=. --include=testbed",
-    "setup": "wvb-playground-env-setup-remote-info",
-    "build": "./build.sh",
-    "generate": "./generate.sh"
+    "build": "yarn workspace wvb-ios run symlink-xcframework && node scripts/build.ts",
+    "wvb:builtin": "wvb builtin --ios=. && wvb-playground-write-remote-json remote.json"
   },
   "devDependencies": {
-    "@wvb-playground/env": "workspace:^",
-    "@wvb/cli": "workspace:^"
+    "@types/node": "catalog:",
+    "@wvb/cli": "workspace:*",
+    "wvb-playground-tools": "workspace:^"
   }
 }

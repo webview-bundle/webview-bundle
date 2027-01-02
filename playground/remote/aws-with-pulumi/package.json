@@ -1,12 +1,17 @@
 {
-  "name": "@wvb-playground/remote-aws-with-pulumi",
+  "name": "wvb-playground-remote-aws-with-pulumi",
   "private": true,
   "type": "module",
   "main": "src/index.ts",
+  "scripts": {
+    "provision": "node scripts/provision.ts",
+    "cleanup": "node scripts/cleanup.ts"
+  },
   "dependencies": {
     "@pulumi/aws": "^7.47.0",
     "@pulumi/pulumi": "^3.263.0",
-    "@wvb/remote-aws": "workspace:^"
+    "@wvb/remote-aws": "workspace:*",
+    "wvb-playground-tools": "workspace:^"
   },
   "devDependencies": {
     "@types/node": "catalog:",
