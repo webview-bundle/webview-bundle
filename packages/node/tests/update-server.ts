@@ -121,6 +121,9 @@ export async function startUpdateServer(): Promise<UpdateServer> {
     close: () =>
       new Promise<void>((resolve, reject) => {
         server.close(e => (e != null ? reject(e) : resolve()));
+        if ('closeAllConnections' in server) {
+          server.closeAllConnections();
+        }
       }),
   });
 }
