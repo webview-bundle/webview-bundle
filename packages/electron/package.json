@@ -49,7 +49,7 @@
   },
   "peerDependencies": {
     "@types/node": ">=18",
-    "electron": ">= 15"
+    "electron": ">= 23"
   },
   "peerDependenciesMeta": {
     "@types/node": {

@@ -6520,7 +6520,7 @@ __metadata:
     vitest: "catalog:"
   peerDependencies:
     "@types/node": ">=18"
-    electron: ">= 15"
+    electron: ">= 23"
   peerDependenciesMeta:
     "@types/node":
       optional: true
