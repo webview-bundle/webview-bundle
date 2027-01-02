@@ -6516,6 +6516,7 @@ __metadata:
     electron: "npm:^42.11.16"
     tsdown: "catalog:"
     typescript: "catalog:"
+    vite: "npm:^8.1.7"
     vitest: "catalog:"
   peerDependencies:
     "@types/node": ">=18"

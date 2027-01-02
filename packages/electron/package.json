@@ -62,6 +62,7 @@
     "electron": "^42.11.16",
     "tsdown": "catalog:",
     "typescript": "catalog:",
+    "vite": "^8.1.7",
     "vitest": "catalog:"
   }
 }
